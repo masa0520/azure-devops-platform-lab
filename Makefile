@@ -60,7 +60,7 @@ scan-config: tools ## Trivy misconfiguration scan (Dockerfiles; Terraform from m
 	@mkdir -p $(REPORTS)
 	$(TOOLS)/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs app/vendor --skip-dirs .tools .
 
-lint: tools ## hadolint, actionlint, composer validate
+lint: tools env ## hadolint, actionlint, composer validate
 	$(TOOLS)/hadolint app/Dockerfile edge/Dockerfile
 	$(TOOLS)/actionlint
 	docker compose --profile test run --rm --build --no-deps test composer validate --strict --no-check-publish
