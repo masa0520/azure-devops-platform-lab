@@ -1,0 +1,142 @@
+# Continuous integration: tests, static analysis and security scans.
+# Every job calls the same Makefile targets developers run locally, with the
+# same pinned, checksum-verified tools (tools/versions.env).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege: nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Code scanning (SARIF upload) is free for public repositories only; on a
+  # private repository without GitHub Advanced Security the reports are still
+  # kept as workflow artifacts.
+  UPLOAD_SARIF: ${{ !github.event.repository.private && github.event.pull_request.head.repo.fork != true }}
+
+jobs:
+  test:
+    name: test (PHPUnit, PHPStan, smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: PHPStan (level max)
+        run: make stan
+      - name: PHPUnit (unit + integration on PostgreSQL)
+        run: make test
+      - name: Start the stack
+        run: make up
+      - name: Smoke test
+        run: make smoke
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+  lint:
+    name: lint (hadolint, actionlint, composer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &tools-cache
+        name: Cache pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/bin
+            .tools/*.version
+            .tools/semgrep-venv
+          key: tools-${{ runner.os }}-${{ hashFiles('tools/versions.env', 'tools/semgrep-requirements.txt', 'scripts/install-tools.sh') }}
+      - run: make lint
+
+  secrets:
+    name: secrets (Gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *tools-cache
+      - run: make scan-secrets
+      - &upload-reports
+        name: Keep reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ github.job }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30
+      - &upload-sarif
+        name: Upload to code scanning
+        if: always() && env.UPLOAD_SARIF == 'true' && hashFiles('reports/*.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: reports/
+          category: ${{ github.job }}
+
+  sast:
+    name: sast (Semgrep)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *tools-cache
+      - run: make scan-sast
+      - *upload-reports
+      - *upload-sarif
+
+  images:
+    name: images (Trivy CVE + config, SBOM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *tools-cache
+      - name: Date for the vulnerability database cache
+        id: date
+        run: echo "today=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Cache Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/trivy-cache
+          key: trivy-db-${{ steps.date.outputs.today }}
+          restore-keys: trivy-db-
+      - name: Misconfiguration scan
+        run: make scan-config
+      - name: Build images, CVE scan, SBOM
+        run: make scan-images
+      - *upload-reports
+      - *upload-sarif

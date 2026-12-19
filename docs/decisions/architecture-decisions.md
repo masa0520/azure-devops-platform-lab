@@ -49,7 +49,8 @@ Format: context → decision → alternatives considered → consequences. Statu
 ## ADR-007 — nginx + php-fpm as two containers in one Container App
 
 **Alternatives.** *Single image with nginx + php-fpm under a supervisor* — simpler build, but two processes in one container and a weaker failure signal. *Apache mod_php* — one process, less familiar tuning. *FrankenPHP* — modern single binary, less common in existing PHP estates. *PHP built-in server* — not for production.
-**Decision.** Sidecar pattern: `edge` (nginx-unprivileged) and `api` (php-fpm) containers sharing localhost, mirrored in Compose.
+**Decision.** Sidecar pattern: `edge` (minimal nginx built from Alpine's package) and `api` (php-fpm) containers sharing localhost. Compose mirrors it exactly with `network_mode: service:api`, so the nginx config (`fastcgi_pass 127.0.0.1:9000`) is a static file, identical locally and in Azure.
+**Revision (milestone 2).** The edge image was first based on `nginxinc/nginx-unprivileged`. Its 1.28 line had stopped receiving rebuilds and Trivy reported 19 fixable HIGH/CRITICAL CVEs; the 1.30 image lagged a security release. Building from Alpine's own `nginx` package gives the patched version, drops unused modules (geoip, image-filter, njs, xslt) and removes the need for start-up config templating.
 **Consequences.** One process per container, separate scanning and probes, nginx skills reused. Two images to build; CPU/memory split between containers (0.25 vCPU / 0.5 GiB each initially). Reversible without infrastructure change beyond the container list.
 
 ## ADR-008 — Slim 4 for the sample API
@@ -99,3 +100,10 @@ Format: context → decision → alternatives considered → consequences. Statu
 
 **Decision.** One region (proposed: Japan East).
 **Consequences.** Region outage = dev outage, accepted. Prod design documents redeploy-to-paired-region (IaC) and the cost of real HA (second environment + Front Door).
+
+## ADR-015 — Scan tools as pinned, checksum-verified binaries
+
+**Context.** CI needs Trivy, Semgrep, Gitleaks, hadolint and actionlint, and local runs must produce the same results.
+**Decision.** `tools/versions.env` pins each tool's version and SHA-256; `scripts/install-tools.sh` downloads release binaries, verifies the checksum **before** unpacking, and installs to `.tools/`. Semgrep is installed from a fully hash-locked requirements file (`pip --require-hashes`). Make targets and CI jobs call the same commands.
+**Alternatives.** *Marketplace actions* (e.g. `trivy-action`) — convenient, but third-party code runs with the job's token, and tag-based references have been hijacked in real supply-chain incidents; behaviour also differs from local runs. *Tool Docker images* — reproducible by digest, but anonymous Docker Hub rate limits were hit during development.
+**Consequences.** One source of truth, identical local/CI behaviour, minimal third-party actions (only GitHub's own, pinned by commit SHA). Cost: version bumps are manual (checksums must be re-verified), which is also the point.

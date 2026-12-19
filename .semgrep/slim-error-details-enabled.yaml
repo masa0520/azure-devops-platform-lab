@@ -1,0 +1,13 @@
+rules:
+  - id: slim-error-details-enabled
+    message: >-
+      Slim's displayErrorDetails is enabled, which returns stack traces and
+      internal messages to clients. Pass false; log the details instead.
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-209: Generation of Error Message Containing Sensitive Information"
+    pattern-either:
+      - pattern: $APP->addErrorMiddleware(true, ...)
+      - pattern: new ErrorMiddleware($A, $B, true, ...)

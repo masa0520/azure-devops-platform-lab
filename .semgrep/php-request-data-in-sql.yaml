@@ -1,0 +1,36 @@
+rules:
+  - id: php-request-data-in-sql
+    message: >-
+      HTTP request data flows into SQL text passed to $SINK. Use a prepared
+      statement and bind the value as a parameter instead.
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ->getQueryParams()
+      - pattern: $REQ->getParsedBody()
+      - pattern: $REQ->getBody()
+      - pattern: $REQ->getHeaderLine(...)
+      - pattern: $REQ->getHeader(...)
+      - pattern: $REQ->getCookieParams()
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_SERVER
+      - pattern: JsonBody::decode(...)
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: intval(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB->$SINK($SQL, ...)
+          - metavariable-regex:
+              metavariable: $SINK
+              regex: ^(query|exec|prepare)$
+          - focus-metavariable: $SQL

@@ -1,4 +1,4 @@
-.PHONY: help env up down reset logs test test-unit stan smoke
+.PHONY: help env up down reset logs test test-unit stan smoke tools scan scan-secrets scan-sast scan-images scan-config lint
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -29,3 +29,49 @@ stan: env ## Static analysis (PHPStan, level max)
 
 smoke: ## End-to-end check against the running stack
 	./scripts/smoke.sh
+
+# ---------------------------------------------------------------------------
+# Security scans and linters (same tools and settings as CI)
+# ---------------------------------------------------------------------------
+TOOLS := .tools/bin
+REPORTS := reports
+export TRIVY_CACHE_DIR := $(CURDIR)/.tools/trivy-cache
+SEMGREP_FLAGS := --metrics=off --error --config p/php --config p/owasp-top-ten --config p/secrets --config p/dockerfile --config .semgrep/
+# Report runs exit non-zero only on tool errors; the gate run fails on findings.
+TRIVY_REPORT_FLAGS := --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
+TRIVY_IMAGE_FLAGS := $(TRIVY_REPORT_FLAGS) --exit-code 1
+
+tools: ## Install pinned, checksum-verified scan tools into .tools/
+	./scripts/install-tools.sh
+
+scan: scan-secrets scan-sast scan-config lint scan-images ## Run every scan and linter
+
+scan-secrets: tools ## Gitleaks over the full git history
+	@mkdir -p $(REPORTS)
+	$(TOOLS)/gitleaks git --redact --no-banner --config .gitleaks.toml \
+	  --report-format sarif --report-path $(REPORTS)/gitleaks.sarif .
+
+scan-sast: tools ## Semgrep: custom rule tests, then registry + custom rules
+	@mkdir -p $(REPORTS)
+	cd .semgrep && ../$(TOOLS)/semgrep --test --metrics=off .
+	$(TOOLS)/semgrep scan $(SEMGREP_FLAGS) --sarif-output=$(REPORTS)/semgrep.sarif
+
+scan-config: tools ## Trivy misconfiguration scan (Dockerfiles; Terraform from milestone 5)
+	@mkdir -p $(REPORTS)
+	$(TOOLS)/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs app/vendor --skip-dirs .tools .
+
+lint: tools env ## hadolint, actionlint, composer validate
+	$(TOOLS)/hadolint app/Dockerfile edge/Dockerfile
+	$(TOOLS)/actionlint
+	docker compose --profile test run --rm --build --no-deps test composer validate --strict --no-check-publish
+
+scan-images: tools ## Build runtime images, Trivy CVE scan, CycloneDX SBOMs
+	@mkdir -p $(REPORTS)
+	docker build --target runtime -t adpl-api:scan app
+	docker build -t adpl-edge:scan edge
+	@for image in adpl-api adpl-edge; do \
+	  echo "== $$image"; \
+	  $(TOOLS)/trivy image --quiet --format cyclonedx --output $(REPORTS)/$$image.sbom.cdx.json $$image:scan || exit 1; \
+	  $(TOOLS)/trivy image --quiet --format sarif --output $(REPORTS)/$$image.trivy.sarif $(TRIVY_REPORT_FLAGS) $$image:scan || exit 1; \
+	  $(TOOLS)/trivy image --quiet $(TRIVY_IMAGE_FLAGS) $$image:scan || exit 1; \
+	done

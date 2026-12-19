@@ -26,9 +26,9 @@ Trust boundaries: (1) developer workstation → GitHub, (2) GitHub Actions → A
 | Repudiation | "Who changed that?" | Changes only through PRs; Azure Activity Log; Key Vault and state storage diagnostic logs |
 | Information disclosure | Secret committed to Git | Gitleaks pre-commit + CI, GitHub secret scanning + push protection, `.gitignore` for `*.tfvars` except non-secret `*.auto.tfvars`, `.env*` |
 | Information disclosure | Secrets in logs | Log allow-list fields; tokens/Authorization headers never logged; Terraform `sensitive = true`; Actions masking |
-| Denial of service | Request flood → cost and outage | `maxReplicas` cap, nginx request-size and rate limits, Entra auth on all non-health routes, budget alert |
+| Denial of service | Request flood → cost and outage | `maxReplicas` cap, nginx request-size and time limits, Entra auth on all non-health routes, budget alert. Per-client rate limiting is not done in nginx: behind the Container Apps ingress every request arrives from the ingress proxy's address, so it would throttle all clients together (prod design: Front Door WAF rate rules) |
 | Elevation of privilege | Compromised dependency in pipeline | SHA-pinned actions, minimal `permissions`, no secrets in CI jobs, Dependabot, separate identities per stage |
-| Elevation of privilege | Container breakout | Non-root UID, read-only rootfs, no shell tooling in final image, minimal base, Trivy scanning |
+| Elevation of privilege | Container breakout | Fixed non-root UIDs, read-only rootfs (Compose), all capabilities dropped, `no-new-privileges`, minimal Alpine base without build tools, Trivy gate on fixable HIGH/CRITICAL CVEs |
 
 ## 3. Identity and access
 
@@ -82,8 +82,8 @@ Terraform state: Entra-authenticated access only (`use_azuread_auth = true`, `sh
 - ACA ingress HTTPS-only (`allow_insecure_connections = false`, so plain HTTP is redirected), TLS certificate managed by the platform.
 - Optional IP restrictions on ingress for the lab.
 - Key Vault and database use public endpoints protected by Entra RBAC and service firewalls where possible — consumption ACA without VNet has no fixed egress IP, so IP allow-lists are not reliable.
-- Containers: non-root, read-only root filesystem with an `emptyDir` for `/tmp`, no privileged ports (nginx on 8080), health endpoints expose no internals.
-- nginx: security headers (`X-Content-Type-Options`, `Content-Security-Policy: default-src 'none'`, `Strict-Transport-Security`), `server_tokens off`, body-size limit, basic rate limiting.
+- Containers: fixed non-root UIDs (php-fpm 82, nginx 10101), no privileged ports (nginx on 8080), application code owned by root and not writable by the process, health endpoints expose no internals. Locally the root filesystem is read-only with a tmpfs `/tmp`, all Linux capabilities are dropped and `no-new-privileges` is set, which proves the images need none of them. Container Apps does not expose these settings today (to be re-checked at milestone 8), so in Azure the guarantee rests on the non-root user and file ownership.
+- nginx: security headers (`X-Content-Type-Options`, `Content-Security-Policy: default-src 'none'`, `Strict-Transport-Security`), `server_tokens off`, body-size limit and client timeouts; only Alpine's core nginx package, no optional modules.
 - PHP: `expose_php=Off`, `display_errors=Off`, prepared statements only, strict input validation, RFC 7807 error bodies without stack traces.
 
 **Prod design (documented, not deployed — cost in cost-management.md):** VNet-integrated environment, private endpoints + private DNS for Key Vault/DB/ACR, public network access disabled, NAT gateway for fixed egress, optional Front Door with WAF, Defender for Containers.
