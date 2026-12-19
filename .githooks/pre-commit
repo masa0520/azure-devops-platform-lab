@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Blocks commits that contain secrets. Fails closed: no Gitleaks, no commit.
+set -euo pipefail
+
+GITLEAKS="$(command -v gitleaks || true)"
+if [[ -z "$GITLEAKS" && -x "$HOME/.local/bin/gitleaks" ]]; then
+  GITLEAKS="$HOME/.local/bin/gitleaks"
+fi
+if [[ -z "$GITLEAKS" ]]; then
+  echo "pre-commit: gitleaks not found. Install it (see README) — commit blocked." >&2
+  exit 1
+fi
+
+exec "$GITLEAKS" git --pre-commit --staged --redact --no-banner \
+  --config "$(git rev-parse --show-toplevel)/.gitleaks.toml"

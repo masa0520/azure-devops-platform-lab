@@ -1,0 +1,7 @@
+# Every change needs owner review. Infrastructure, pipelines and security
+# configuration are listed explicitly so the rule survives future splits.
+*                   @masa0520
+/infra/             @masa0520
+/.github/           @masa0520
+/.githooks/         @masa0520
+/.gitleaks.toml     @masa0520

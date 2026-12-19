@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------
+# Secrets and local configuration — never commit these
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+# Private key material. Public certificates (*.crt) may be committed; test keys
+# are generated at test time, never committed.
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+*.publishsettings
+.azure/
+secrets/
+
+# ---------------------------------------------------------------
+# Terraform
+# ---------------------------------------------------------------
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# Variable files may hold secrets. Only non-secret *.auto.tfvars are committed;
+# Gitleaks still scans them.
+*.tfvars
+*.tfvars.json
+!*.auto.tfvars
+# .terraform.lock.hcl IS committed (provider pinning)
+
+# ---------------------------------------------------------------
+# PHP
+# ---------------------------------------------------------------
+vendor/
+.phpunit.cache/
+.phpunit.result.cache
+.php-cs-fixer.cache
+coverage/
+
+# ---------------------------------------------------------------
+# Scan and build outputs
+# ---------------------------------------------------------------
+*.sarif
+sbom*.json
+reports/
+
+# ---------------------------------------------------------------
+# OS / editor
+# ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~

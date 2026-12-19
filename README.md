@@ -96,6 +96,14 @@ The full tree with every file's purpose is in [docs/architecture.md § Terraform
 4. No secrets in Git — enforced by `.gitignore`, a Gitleaks pre-commit hook, and a Gitleaks CI job.
 5. Every architectural decision is recorded as an ADR.
 
+## Local setup
+
+```bash
+./scripts/setup-dev.sh   # enables the Gitleaks pre-commit hook (.githooks/)
+```
+
+The hook fails closed: if Gitleaks is not installed, commits are blocked. Install a release binary from [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks/releases), verify it against the published checksums, and put it on your `PATH` (e.g. `~/.local/bin`).
+
 ## Local prerequisites (planned)
 
 Docker + Compose, PHP 8.3 + Composer (or use the container), Terraform ≥ 1.9, TFLint, Trivy, Semgrep, Gitleaks, GitHub CLI. Azure CLI is needed only from the bootstrap milestone onward.
