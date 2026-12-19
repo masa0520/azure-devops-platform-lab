@@ -15,9 +15,21 @@ x-api-build: &api-build
   context: ./app
   target: runtime
 
+# Runtime hardening for the containers we build. The root filesystem is
+# read-only, so the app provably needs no write access outside /tmp.
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   db:
-    image: postgres:17-alpine
+    # Local stand-in for the managed database (milestone 9); not hardened here.
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
@@ -33,6 +45,7 @@ services:
 
   # One-shot job, the local equivalent of a Container Apps Job run before deploy.
   migrate:
+    <<: *hardening
     build: *api-build
     command: ["php", "bin/migrate.php"]
     environment: *db-env
@@ -42,18 +55,23 @@ services:
     restart: "no"
 
   api:
+    <<: *hardening
     build: *api-build
     environment: *db-env
+    # api owns the network namespace that edge joins (sidecar model), so the
+    # published port lives here.
+    ports:
+      - "127.0.0.1:8080:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   edge:
+    <<: *hardening
     build: ./edge
-    environment:
-      PHP_FPM_ADDR: api:9000
-    ports:
-      - "127.0.0.1:8080:8080"
+    # Same network namespace as php-fpm, exactly like sidecars in Container
+    # Apps: nginx reaches php-fpm on 127.0.0.1:9000.
+    network_mode: "service:api"
     depends_on:
       api:
         condition: service_started
@@ -69,6 +87,11 @@ services:
       context: ./app
       target: dev
     profiles: ["test"]
+    # Writable (PHPUnit cache), but still without capabilities.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       <<: *db-env
       APP_ENV: test

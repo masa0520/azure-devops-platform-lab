@@ -1,0 +1,18 @@
+rules:
+  - id: php-log-sensitive-headers
+    message: >-
+      Request headers are written to a log. Authorization, Cookie and API-key
+      headers carry credentials; log an allow-listed set of fields instead.
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-532: Insertion of Sensitive Information into Log File"
+    patterns:
+      - pattern-either:
+          - pattern: $LOG->$LEVEL(..., <... $REQ->getHeaders() ...>, ...)
+          - pattern: $LOG->$LEVEL(..., <... $REQ->getHeaderLine("=~/(?i)^(authorization|cookie|x-api-key|proxy-authorization)$/") ...>, ...)
+          - pattern: $LOG->$LEVEL(..., <... $REQ->getHeader("=~/(?i)^(authorization|cookie|x-api-key|proxy-authorization)$/") ...>, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(debug|info|notice|warning|error|critical|alert|emergency|log)$

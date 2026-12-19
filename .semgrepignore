@@ -1,0 +1,6 @@
+# Rule test fixtures contain deliberately vulnerable code.
+.semgrep/
+# Third-party code and generated output.
+app/vendor/
+.tools/
+reports/

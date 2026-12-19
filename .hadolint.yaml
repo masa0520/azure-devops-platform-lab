@@ -1,0 +1,8 @@
+# hadolint configuration. Every ignored rule states why.
+failure-threshold: info
+ignored:
+  # DL3018 (pin apk package versions): Alpine repositories keep only the latest
+  # build of each package, so exact pins break the build as soon as a security
+  # fix is published. Reproducibility comes from the digest-pinned base image;
+  # Trivy fails the build on fixable HIGH/CRITICAL CVEs.
+  - DL3018

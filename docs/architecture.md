@@ -50,7 +50,7 @@ flowchart LR
 | Component | Role | Why it is here |
 |---|---|---|
 | **Sample PHP API** (Slim 4 on php-fpm) | `GET /healthz`, `GET /readyz`, `GET/POST /v1/items`. JSON logs to stdout, OTel traces | Realistic workload with a DB dependency and auth, small enough to stay focused on the platform |
-| **nginx sidecar** (`nginxinc/nginx-unprivileged` based) | TLS-terminated traffic arrives from ACA ingress; nginx adds security headers, request limits, access logs and FastCGI to `127.0.0.1:9000` | One process per container; nginx config reviewed and scanned like code |
+| **nginx sidecar** (Alpine `nginx` package only, fixed non-root uid) | TLS-terminated traffic arrives from ACA ingress; nginx adds security headers, request limits, access logs and FastCGI to `127.0.0.1:9000` | One process per container; nginx config reviewed and scanned like code |
 | **Azure Container Apps (Consumption)** | Runs the app, HTTPS ingress with managed certificate, revisions, health probes, HTTP-concurrency autoscaling (0..N) | Serverless containers without operating Kubernetes; free monthly grant |
 | **Container Apps environment** | Shared boundary for apps; sends console/system logs to Log Analytics; hosts the managed OpenTelemetry agent, whose Application Insights destination is configured **at environment level** (it accepts logs and traces, not metrics) | One env per environment (dev/prod) |
 | **GHCR** | Stores images built by CI (public package) | Free, no pull credential needed for a public image (ADR-003) |

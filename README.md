@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Milestone 1 — sample API runs locally.** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 2 — hardened images and CI security scans.** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -56,7 +56,7 @@ Full detail: [docs/architecture.md](docs/architecture.md).
 | Layer | Choice | Notes |
 |---|---|---|
 | Application | PHP 8.6, Slim 4, PHPUnit, PHPStan | Small REST API; framework kept thin on purpose |
-| Web tier | nginx (unprivileged) + php-fpm | Two containers in one Container App (sidecar pattern) |
+| Web tier | nginx (minimal Alpine build, non-root) + php-fpm | Two containers in one Container App (sidecar pattern) |
 | Containers | Docker, multi-stage builds, Docker Compose | Same images locally and in Azure |
 | Compute | Azure Container Apps (Consumption) | No Kubernetes to operate; scale to zero |
 | IaC | Terraform (`azurerm` 4.x), TFLint, Trivy config scan | Remote state in Azure Storage |
@@ -121,6 +121,15 @@ make down    # stop (make reset also deletes local data)
 | DELETE | `/v1/items/{id}` | Delete → 204 |
 
 Errors are RFC 9457 `application/problem+json` (400, 404, 405, 413, 415, 422, 500, 503); unknown fields are rejected. Authentication (Entra ID) arrives in milestone 4.
+
+### Security scans (local, same as CI)
+
+```bash
+make tools   # install pinned, checksum-verified tools into .tools/ (once)
+make scan    # Gitleaks, Semgrep (+ custom rules), Trivy config + image CVEs, SBOMs, hadolint, actionlint
+```
+
+Reports (SARIF, CycloneDX SBOMs) are written to `reports/`. CI runs the same targets on every pull request: see [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Local setup
 

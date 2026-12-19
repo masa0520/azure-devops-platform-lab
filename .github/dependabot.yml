@@ -1,0 +1,54 @@
+# Weekly dependency updates. Each update arrives as a PR and must pass CI
+# (tests + Trivy) before it can be merged.
+#
+# cooldown: a new release is only proposed after 7 days, so a compromised or
+# broken release is usually caught and yanked first. Security updates are not
+# delayed by the cooldown.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: composer
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: deps
+    groups:
+      dev-dependencies:
+        dependency-type: development
+      production-dependencies:
+        dependency-type: production
+
+  # Base images in the Dockerfiles: tag and digest are updated together.
+  - package-ecosystem: docker
+    directories:
+      - /app
+      - /edge
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
