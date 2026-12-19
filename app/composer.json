@@ -1,0 +1,45 @@
+{
+    "name": "masa0520/adpl-api",
+    "description": "Sample REST API for the Azure DevOps Platform Lab",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "~8.3.0",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "ext-pdo": "*",
+        "ext-pdo_pgsql": "*",
+        "monolog/monolog": "^3.8",
+        "psr/log": "^3.0",
+        "slim/psr7": "^1.7",
+        "slim/slim": "^4.14"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.6",
+            "ext-pdo_pgsql": "8.3.6"
+        },
+        "sort-packages": true,
+        "allow-plugins": {}
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test:unit": "phpunit --testsuite unit",
+        "test:integration": "phpunit --testsuite integration",
+        "stan": "phpstan analyse --memory-limit=512M --no-progress"
+    }
+}

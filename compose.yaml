@@ -1,0 +1,81 @@
+# Local development stack. Ports bind to 127.0.0.1 only.
+name: adpl
+
+x-db-env: &db-env
+  APP_ENV: local
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: app
+  DB_USER: app
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+  DB_SSLMODE: disable # local only; the app defaults to "require"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+x-api-build: &api-build
+  context: ./app
+  target: runtime
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: app
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # One-shot job, the local equivalent of a Container Apps Job run before deploy.
+  migrate:
+    build: *api-build
+    command: ["php", "bin/migrate.php"]
+    environment: *db-env
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: *api-build
+    environment: *db-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  edge:
+    build: ./edge
+    environment:
+      PHP_FPM_ADDR: api:9000
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Test runner: `make test`. Not started by `docker compose up`.
+  test:
+    build:
+      context: ./app
+      target: dev
+    profiles: ["test"]
+    environment:
+      <<: *db-env
+      APP_ENV: test
+      DB_NAME: app_test
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

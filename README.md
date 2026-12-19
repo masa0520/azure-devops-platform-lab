@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Phase 0 — architecture and planning.** No application code, no Terraform code, and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 1 — sample API runs locally.** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -95,6 +95,32 @@ The full tree with every file's purpose is in [docs/architecture.md § Terraform
 3. No billable resource is created without explicit approval and a cost estimate.
 4. No secrets in Git — enforced by `.gitignore`, a Gitleaks pre-commit hook, and a Gitleaks CI job.
 5. Every architectural decision is recorded as an ADR.
+
+## Quick start (local, $0)
+
+Requires Docker with Compose v2 and `make`.
+
+```bash
+make up      # build and start nginx + php-fpm + PostgreSQL on http://127.0.0.1:8080
+make smoke   # end-to-end checks against the running stack
+make test    # PHPUnit: unit + integration (real PostgreSQL, separate app_test database)
+make stan    # PHPStan, level max
+make down    # stop (make reset also deletes local data)
+```
+
+### API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/healthz` | Liveness — no dependencies |
+| GET | `/readyz` | Readiness — checks the database (503 when unavailable) |
+| GET | `/v1/items?limit=20&cursor=…` | List, newest first, keyset pagination (`next_cursor`) |
+| POST | `/v1/items` | Create `{"name": "…", "description": "…"}` → 201 + `Location` |
+| GET | `/v1/items/{id}` | Fetch one |
+| PATCH | `/v1/items/{id}` | Partial update (JSON merge-patch semantics) |
+| DELETE | `/v1/items/{id}` | Delete → 204 |
+
+Errors are RFC 9457 `application/problem+json` (400, 404, 405, 413, 415, 422, 500, 503); unknown fields are rejected. Authentication (Entra ID) arrives in milestone 4.
 
 ## Local setup
 
