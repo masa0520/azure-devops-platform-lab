@@ -1,0 +1,101 @@
+# Azure DevOps Platform Lab
+
+A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
+
+> **Status: Phase 0 — architecture and planning.** No application code, no Terraform code, and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+
+## Why this project exists
+
+Most portfolio "cloud projects" stop at `docker run` or a click-ops deployment. This lab is built to show the parts of platform engineering that matter in a real team:
+
+| Concern | How it is demonstrated |
+|---|---|
+| Infrastructure as Code | Terraform modules, per-environment roots, remote state with locking, offline module tests (`terraform test` with mock providers) |
+| Secure delivery | GitHub OIDC → Entra workload identity federation, three least-privilege pipeline identities (plan / apply / deploy), environment approvals, pinned actions |
+| Supply-chain security | Semgrep (SAST), Gitleaks (secrets), Trivy (image CVEs + IaC misconfig), SBOM, signed build provenance |
+| Runtime security | Managed identity, Key Vault references (no secrets in env files or Git), non-root read-only containers, Entra ID-protected API |
+| Observability | Structured JSON logs, OpenTelemetry traces, Application Insights, actionable alerts, runbooks |
+| Cost discipline | Scale-to-zero, free-grant-aware sizing, budgets, Azure Policy guardrails, cost review on every infra PR |
+| Operability | Documented failure scenarios, rollback procedure, and rehearsed failure drills |
+
+## Architecture at a glance
+
+```text
+ Developer ──PR──► GitHub ──► GitHub Actions ──────────────────────────────┐
+                               │ CI: test, Semgrep, Gitleaks, Trivy, SBOM   │ OIDC (short-lived token,
+                               │ Release: build → sign → push               │ no stored secret)
+                               ▼                                            ▼
+                     GitHub Container Registry                 Microsoft Entra ID
+                               │  (image pull)                              │ federated identities
+                               ▼                                            ▼
+ Client ──HTTPS + Entra JWT──► Azure Container Apps (Consumption, scale 0..N)
+                               │  ┌──────────────────────────────┐
+                               │  │ nginx (edge) ─► php-fpm (API)│── managed identity ──► Key Vault
+                               │  └──────────────────────────────┘                     └► Database (milestone 9)
+                               │  OpenTelemetry + stdout logs
+                               ▼
+                 Log Analytics workspace ◄── Application Insights ──► Alerts ──► Action group (email)
+
+ Terraform remote state: Azure Storage (Entra auth, versioning, soft delete, blob lease locking)
+```
+
+Full detail: [docs/architecture.md](docs/architecture.md).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Architecture](docs/architecture.md) | Components and their roles, request/deploy flows, Terraform layout, CI/CD design, observability, failure scenarios, scaling path |
+| [Security](docs/security.md) | Threat model, identity design, secrets, supply chain, network, risks and mitigations |
+| [Cost management](docs/cost-management.md) | Cost per component, free tiers, hidden cost risks, guardrails, what is free to test locally |
+| [Implementation roadmap](docs/implementation-roadmap.md) | Milestones with definition of done, cost and approval gates |
+| [Architecture decisions](docs/decisions/architecture-decisions.md) | ADRs: what was chosen, what was rejected, and why |
+
+## Technology stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| Application | PHP 8.3, Slim 4, PHPUnit, PHPStan | Small REST API; framework kept thin on purpose |
+| Web tier | nginx (unprivileged) + php-fpm | Two containers in one Container App (sidecar pattern) |
+| Containers | Docker, multi-stage builds, Docker Compose | Same images locally and in Azure |
+| Compute | Azure Container Apps (Consumption) | No Kubernetes to operate; scale to zero |
+| IaC | Terraform (`azurerm` 4.x), TFLint, Trivy config scan | Remote state in Azure Storage |
+| CI/CD | GitHub Actions, GitHub Environments | OIDC federation to Entra ID |
+| Registry | GitHub Container Registry (public package) → ACR later | See ADR-003 |
+| Identity | Microsoft Entra ID, user-assigned managed identities | No client secrets anywhere |
+| Secrets | Azure Key Vault (RBAC mode) | Referenced by Container Apps, never copied |
+| Observability | OpenTelemetry, Log Analytics, Application Insights, Azure Monitor alerts | Vendor-neutral instrumentation |
+| Security tooling | Semgrep, Trivy, Gitleaks, Dependabot | Results uploaded as SARIF to GitHub code scanning |
+
+Kubernetes/AKS is intentionally **out of scope** (see ADR-001).
+
+## Repository layout (planned)
+
+```text
+azure-devops-platform-lab/
+├── app/                    # PHP REST API (php-fpm image)
+├── edge/                   # nginx config + image (sidecar)
+├── observability/          # local OpenTelemetry collector config
+├── infra/
+│   ├── bootstrap/          # state storage, pipeline identities, budget, policy (human-applied once)
+│   ├── modules/            # reusable Terraform modules, each with offline tests
+│   └── envs/{dev,prod}/    # thin root modules per environment
+├── .github/workflows/      # ci, infra-ci, release, deploy-infra, deploy-app
+├── docs/                   # architecture, security, cost, roadmap, ADRs, runbooks
+├── scripts/                # local helper scripts (no cloud side effects)
+└── compose.yaml            # local stack: nginx, php-fpm, PostgreSQL, OTel collector, Jaeger
+```
+
+The full tree with every file's purpose is in [docs/architecture.md § Terraform directory structure](docs/architecture.md#5-terraform-directory-structure).
+
+## Working rules for this repository
+
+1. Everything is developed and validated locally first, at zero cost.
+2. `terraform apply` / `destroy` are never run by an AI assistant. Infrastructure changes are applied only by the pipeline after a human approves a reviewed plan, or by the owner by hand for the one-time bootstrap.
+3. No billable resource is created without explicit approval and a cost estimate.
+4. No secrets in Git — enforced by `.gitignore`, a Gitleaks pre-commit hook, and a Gitleaks CI job.
+5. Every architectural decision is recorded as an ADR.
+
+## Local prerequisites (planned)
+
+Docker + Compose, PHP 8.3 + Composer (or use the container), Terraform ≥ 1.9, TFLint, Trivy, Semgrep, Gitleaks, GitHub CLI. Azure CLI is needed only from the bootstrap milestone onward.
