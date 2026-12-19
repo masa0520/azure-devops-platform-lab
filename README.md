@@ -55,7 +55,7 @@ Full detail: [docs/architecture.md](docs/architecture.md).
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Application | PHP 8.3, Slim 4, PHPUnit, PHPStan | Small REST API; framework kept thin on purpose |
+| Application | PHP 8.6, Slim 4, PHPUnit, PHPStan | Small REST API; framework kept thin on purpose |
 | Web tier | nginx (unprivileged) + php-fpm | Two containers in one Container App (sidecar pattern) |
 | Containers | Docker, multi-stage builds, Docker Compose | Same images locally and in Azure |
 | Compute | Azure Container Apps (Consumption) | No Kubernetes to operate; scale to zero |
@@ -132,4 +132,4 @@ The hook fails closed: if Gitleaks is not installed, commits are blocked. Instal
 
 ## Local prerequisites (planned)
 
-Docker + Compose, PHP 8.3 + Composer (or use the container), Terraform ≥ 1.9, TFLint, Trivy, Semgrep, Gitleaks, GitHub CLI. Azure CLI is needed only from the bootstrap milestone onward.
+Docker + Compose (PHP 8.6 and Composer run inside the containers), Terraform ≥ 1.9, TFLint, Trivy, Semgrep, Gitleaks, GitHub CLI. Azure CLI is needed only from the bootstrap milestone onward.
