@@ -37,7 +37,7 @@ final class HttpKeySetProviderTest extends TestCase
     protected function tearDown(): void
     {
         @unlink($this->cacheFile);
-        @unlink($this->cacheFile . '.lock');
+        is_dir($this->cacheFile . '.lock') ? @rmdir($this->cacheFile . '.lock') : @unlink($this->cacheFile . '.lock');
     }
 
     public function testFetchesOnceThenServesFromCache(): void
@@ -97,10 +97,70 @@ final class HttpKeySetProviderTest extends TestCase
         $this->provider()->keys();
         $this->now += 3600;
 
-        // A second process plays the worker that is already refreshing: it
-        // holds the lock, writes a fresh cache, then releases the lock.
+        $keys = $this->whileAnotherWorkerRefreshes(['key-2'], fn (): array => $this->provider()->keys());
+
+        self::assertSame(['key-2'], array_keys($keys), 'used the other worker\'s result');
+        self::assertSame(1, $this->responses->count(), 'and did not fetch again');
+    }
+
+    public function testFirstEverFetchIsNotRepeatedByWorkersThatWaited(): void
+    {
+        // No cache yet: the very first requests after a deploy all want keys.
+        $keys = $this->whileAnotherWorkerRefreshes(['key-2'], fn (): array => $this->provider()->keys());
+
+        self::assertSame(['key-2'], array_keys($keys));
+        self::assertSame(1, $this->responses->count(), 'no fetch of our own');
+    }
+
+    public function testUnknownKeyRefreshInTheSameSecondIsNotRepeated(): void
+    {
+        $this->responses->append($this->jwksResponse(['key-1']));
+        $this->provider()->keys();
+        $this->now += 300; // reload allowed again
+
+        // The other worker refreshes "now"; this one asked for a refresh too.
+        $keys = $this->whileAnotherWorkerRefreshes(['key-1', 'key-2'], fn (): array => $this->provider()->keys(refresh: true));
+
+        self::assertSame(['key-1', 'key-2'], array_keys($keys));
+        self::assertSame(1, $this->responses->count());
+    }
+
+    public function testWithoutTheLockCachedKeysAreKeptInsteadOfRefreshing(): void
+    {
+        $this->responses->append($this->jwksResponse(['key-1']));
+        $this->provider()->keys();
+        $this->now += 3600;
+        unlink($this->cacheFile . '.lock'); // created by the first fetch
+        mkdir($this->cacheFile . '.lock'); // a directory: fopen() fails
+
+        self::assertSame(['key-1'], array_keys($this->provider()->keys()));
+        self::assertTrue($this->logs->hasWarningThatContains('lock unavailable'));
+        self::assertSame(0, $this->responses->count(), 'no unlocked fetch');
+    }
+
+    public function testWithoutTheLockAndWithoutKeysItStillFetches(): void
+    {
+        mkdir($this->cacheFile . '.lock');
+        $this->responses->append($this->jwksResponse(['key-1']));
+
+        self::assertSame(['key-1'], array_keys($this->provider()->keys()));
+    }
+
+    /**
+     * Runs $call while a second process holds the refresh lock and then
+     * writes a fresh cache with $kids, as a concurrently refreshing php-fpm
+     * worker would. One extra HTTP response is queued: if $call fetches it
+     * anyway, the response count shows it.
+     *
+     * @param list<string>            $kids
+     * @param callable(): array<mixed> $call
+     *
+     * @return array<mixed>
+     */
+    private function whileAnotherWorkerRefreshes(array $kids, callable $call): array
+    {
         $fresh = json_encode([
-            'jwks' => TestTokens::jwks(['key-2']),
+            'jwks' => TestTokens::jwks($kids),
             'attempted_at' => $this->now,
             'next_check_at' => $this->now + 3600,
         ], JSON_THROW_ON_ERROR);
@@ -115,13 +175,13 @@ final class HttpKeySetProviderTest extends TestCase
         self::assertIsResource($process);
         self::assertSame("locked\n", fgets($pipes[1]));
 
-        $this->responses->append($this->jwksResponse(['key-3']));
-        $keys = $this->provider()->keys(); // blocks until the other process is done
-
-        fclose($pipes[1]);
-        proc_close($process);
-        self::assertSame(['key-2'], array_keys($keys), 'used the other worker\'s result');
-        self::assertSame(1, $this->responses->count(), 'and did not fetch again');
+        $this->responses->append($this->jwksResponse(['key-from-own-fetch']));
+        try {
+            return $call(); // blocks until the other process releases the lock
+        } finally {
+            fclose($pipes[1]);
+            proc_close($process);
+        }
     }
 
     public function testNoCacheAndNoEndpointIsUnavailable(): void

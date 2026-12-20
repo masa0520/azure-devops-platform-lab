@@ -55,35 +55,49 @@ final class HttpKeySetProvider implements KeySetProvider
 
     public function keys(bool $refresh = false): array
     {
-        $now = ($this->clock)();
         $cache = $this->readCache();
-
-        $due = $cache === null
-            || $now >= $cache['next_check_at']
-            || ($refresh && $now - $cache['attempted_at'] >= self::MIN_REFRESH_INTERVAL);
-        if (!$due) {
+        if ($cache !== null && !$this->isDue($cache, ($this->clock)(), $refresh)) {
             return JwksParser::parse($cache['jwks']);
         }
 
         $lock = @fopen($this->cacheFile . '.lock', 'c');
-        if ($lock !== false) {
-            flock($lock, LOCK_EX); // bounded: the holder's fetch times out in seconds
-        }
-        try {
-            // Another worker may have refreshed while we waited for the lock.
-            $latest = $this->readCache();
-            if ($latest !== null && $cache !== null && $latest['attempted_at'] > $cache['attempted_at']) {
-                return JwksParser::parse($latest['jwks']);
+        if ($lock === false || !flock($lock, LOCK_EX)) { // bounded: the holder's fetch times out in seconds
+            if ($lock !== false) {
+                fclose($lock);
             }
-            $cache = $latest ?? $cache;
+            $this->logger->warning('signing key cache lock unavailable', ['path' => $this->cacheFile . '.lock']);
+            if ($cache !== null) {
+                // Without the lock, refreshing could stampede: keep the keys we have.
+                return JwksParser::parse($cache['jwks']);
+            }
+
+            // No keys at all: fetching unlocked beats refusing every request.
+            return $this->refresh(null, ($this->clock)());
+        }
+
+        try {
+            // Decide again under the lock: another worker may have refreshed
+            // (or failed and backed off) while we waited.
+            $now = ($this->clock)();
+            $cache = $this->readCache();
+            if ($cache !== null && !$this->isDue($cache, $now, $refresh)) {
+                return JwksParser::parse($cache['jwks']);
+            }
 
             return $this->refresh($cache, $now);
         } finally {
-            if ($lock !== false) {
-                flock($lock, LOCK_UN);
-                fclose($lock);
-            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
+    }
+
+    /**
+     * @param array{jwks: array<mixed>, attempted_at: int, next_check_at: int} $cache
+     */
+    private function isDue(array $cache, int $now, bool $refresh): bool
+    {
+        return $now >= $cache['next_check_at']
+            || ($refresh && $now - $cache['attempted_at'] >= self::MIN_REFRESH_INTERVAL);
     }
 
     /**

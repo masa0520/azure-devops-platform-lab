@@ -31,6 +31,9 @@ status="$(curl -sS -o "$body_file" -w '%{http_code}' -X POST \
   -d '{"name":"trace-check"}' "${BASE_URL}/v1/items")"
 [[ "$status" == "201" ]] || { echo "FAIL  create returned $status" >&2; exit 1; }
 item_id="$(sed -n 's/.*"id":"\([0-9a-f-]\{36\}\)".*/\1/p' "$body_file")"
+# The API always returns the new item's UUID; if it cannot be read, the
+# response contract is broken and the item cannot be cleaned up: fail.
+[[ -n "$item_id" ]] || { echo "FAIL  created an item but could not read its id (left behind)" >&2; exit 1; }
 echo "ok    request sent (trace ${trace_id})"
 
 deadline=$((SECONDS + TIMEOUT_SECONDS))
