@@ -23,7 +23,7 @@ All prices are **list-price planning estimates (USD)** from knowledge as of 2026
 |---|---|---|
 | `minReplicas` > 0 left on | Always-on compute: ≈ $25–40/month at active rates for 0.5 vCPU / 1 GiB **before** the free grant; the grant offsets part of it only if it is not already used elsewhere | Terraform default 0 in dev; `terraform test` asserts it |
 | Availability tests | Standard availability tests (classic URL ping tests are retired) are billed per execution: e.g. every 5 min from 3 locations ≈ 26k runs/month. Each run also wakes the scaled-to-zero app, consuming compute | Off in dev by default |
-| Verbose logging / 100 % trace sampling | Log Analytics ingestion beyond 5 GB | Daily cap, sampling, INFO level |
+| Verbose logging / 100 % trace sampling | Log Analytics ingestion beyond 5 GB | Daily cap, sampling (`OTEL_TRACES_SAMPLER_ARG`), INFO level, health probes excluded from tracing |
 | Dedicated workload profile | Fixed hourly cost | Policy: deny |
 | Private endpoints, NAT gateway, Front Door | ≈ $7 / $32 / $35+ per month each | Not in dev; documented in prod design only |
 | Defender for Cloud paid plans | Per-resource monthly charges | Keep free CSPM tier; enable only with approval |

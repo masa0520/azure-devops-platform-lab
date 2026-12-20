@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 use InvalidArgumentException;
+use App\Telemetry\TraceContextProcessor;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
@@ -34,6 +35,6 @@ final class LoggerFactory
         $formatter = new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES, appendNewline: true, includeStacktraces: false);
         $handler->setFormatter($formatter);
 
-        return new Logger('api', [$handler]);
+        return new Logger('api', [$handler], [new TraceContextProcessor()]);
     }
 }

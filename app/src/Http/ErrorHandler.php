@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\StatusCode;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -48,6 +50,10 @@ final class ErrorHandler
 
             return Json::problem($response, $problem);
         }
+
+        $span = Span::getCurrent();
+        $span->recordException($exception);
+        $span->setStatus(StatusCode::STATUS_ERROR);
 
         $this->logger->error('unhandled exception', [
             'exception_class' => $exception::class,

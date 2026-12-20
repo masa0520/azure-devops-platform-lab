@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Milestone 2 — hardened images and CI security scans.** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 3 — local observability (JSON logs, OpenTelemetry traces).** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -101,8 +101,9 @@ The full tree with every file's purpose is in [docs/architecture.md § Terraform
 Requires Docker with Compose v2 and `make`.
 
 ```bash
-make up      # build and start nginx + php-fpm + PostgreSQL on http://127.0.0.1:8080
-make smoke   # end-to-end checks against the running stack
+make up      # build and start nginx + php-fpm + PostgreSQL + OTel Collector + Jaeger
+make smoke   # end-to-end checks against the running stack (http://127.0.0.1:8080)
+make trace-check  # a request's trace (server + database span) arrives in Jaeger
 make test    # PHPUnit: unit + integration (real PostgreSQL, separate app_test database)
 make stan    # PHPStan, level max
 make down    # stop (make reset also deletes local data)
@@ -121,6 +122,12 @@ make down    # stop (make reset also deletes local data)
 | DELETE | `/v1/items/{id}` | Delete → 204 |
 
 Errors are RFC 9457 `application/problem+json` (400, 404, 405, 413, 415, 422, 500, 503); unknown fields are rejected. Authentication (Entra ID) arrives in milestone 4.
+
+### Observability (local)
+
+- **Traces:** open Jaeger at http://127.0.0.1:16686 and pick the `adpl-api` service. Each API request is one server span (`GET /v1/items/{id}`), with a child span per database call (`SELECT items`). Send a W3C `traceparent` header and the API continues your trace. Health probes are not traced.
+- **Logs:** every line is JSON. `docker compose logs api` shows application logs carrying `trace_id` / `span_id`; `docker compose logs edge` shows one JSON access-log line per request including the incoming `traceparent`.
+- Path: API → OTLP/HTTP (JSON) → OpenTelemetry Collector (scrubs sensitive attributes, batches) → Jaeger. In Azure, the Container Apps managed OpenTelemetry agent replaces the Collector and sends to Application Insights; the app is unchanged.
 
 ### Security scans (local, same as CI)
 

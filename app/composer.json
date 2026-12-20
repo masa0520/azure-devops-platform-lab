@@ -9,7 +9,11 @@
         "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_pgsql": "*",
+        "guzzlehttp/guzzle": "^7",
         "monolog/monolog": "^3.8",
+        "open-telemetry/api": "^1",
+        "open-telemetry/exporter-otlp": "^1",
+        "open-telemetry/sdk": "^1",
         "psr/log": "^3.0",
         "slim/psr7": "^1.7",
         "slim/slim": "^4.14"
@@ -34,7 +38,10 @@
             "ext-pdo_pgsql": "8.6.1"
         },
         "sort-packages": true,
-        "allow-plugins": {}
+        "allow-plugins": {
+            "php-http/discovery": false,
+            "tbachert/spi": false
+        }
     },
     "scripts": {
         "test": "phpunit",

@@ -65,6 +65,7 @@ Format: context → decision → alternatives considered → consequences. Statu
 **Decision.** OpenTelemetry PHP SDK exporting OTLP to the Container Apps managed OpenTelemetry agent, with an OTel Collector + Jaeger locally. The agent's Application Insights destination is configured **at environment level** by Terraform (the connection string is treated as non-secret config — security.md §4) and accepts **traces and logs, not metrics**; platform metrics come from Azure Monitor directly. If custom application metrics or app-level configuration become necessary, run an OTel Collector container with the Azure Monitor exporter instead.
 **Alternatives.** *Logs only* — cheaper, no tracing. *Third-party APM* — cost, vendor lock-in.
 **Consequences.** Vendor-neutral instrumentation verified locally for free; exact managed-agent capabilities must be verified at implementation.
+**Implementation (milestone 3).** Manual instrumentation rather than the `ext-opentelemetry` auto-instrumentation extension: no compiled extension to track against PHP 8.6, explicit and reviewable span boundaries, and the SDK built in code (`TracerProviderFactory`) instead of environment autoloading. OTLP/HTTP with JSON avoids a protobuf/gRPC extension. The SDK's own diagnostics go through the application's JSON logger. Trade-off: new libraries (e.g. an HTTP client) are not traced automatically; each needs a decorator or middleware.
 
 ## ADR-010 — Database: PostgreSQL locally; Azure option pending owner decision
 

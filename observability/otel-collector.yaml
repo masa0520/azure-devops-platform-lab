@@ -1,0 +1,52 @@
+# Local OpenTelemetry Collector. The API sends OTLP/HTTP here; the Collector
+# scrubs sensitive attributes and forwards traces to Jaeger in batches.
+# In Azure the Container Apps managed OpenTelemetry agent plays this role,
+# so the application code and its OTLP settings are the same in both places.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Refuse data before the Collector itself runs out of memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+  # Defence in depth: the app never records these, but a future library or
+  # auto-instrumentation might. Drop them before they leave the host.
+  attributes/scrub:
+    actions:
+      - key: url.query
+        action: delete
+      - pattern: ^http\.(request|response)\.header\..*
+        action: delete
+      - pattern: ^db\.query\.parameter\..*
+        action: delete
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true # local Compose network only
+    # Batching happens in the exporter's queue (the batch processor is
+    # deprecated): spans are sent in groups, at least every 2 s.
+    sending_queue:
+      enabled: true
+      batch:
+        flush_timeout: 2s
+  debug:
+    verbosity: basic
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/scrub]
+      exporters: [otlp_grpc/jaeger, debug]

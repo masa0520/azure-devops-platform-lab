@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Http;
 
+use App\Item\ItemRepository;
 use App\Kernel;
+use App\Telemetry\TraceContextProcessor;
 use App\Tests\Support\FakeDatabaseHealth;
 use App\Tests\Support\InMemoryItemRepository;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
+use OpenTelemetry\API\Trace\NoopTracerProvider;
+use OpenTelemetry\API\Trace\TracerInterface;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -29,7 +33,20 @@ abstract class ApiTestCase extends TestCase
         $this->items = new InMemoryItemRepository();
         $this->health = new FakeDatabaseHealth();
         $this->logs = new TestHandler();
-        $this->app = Kernel::create($this->items, $this->health, new Logger('test', [$this->logs]));
+        $logger = new Logger('test', [$this->logs], [new TraceContextProcessor()]);
+        $this->app = Kernel::create($this->repository(), $this->health, $logger, $this->tracer());
+    }
+
+    /** Override to decorate the repository (e.g. with tracing). */
+    protected function repository(): ItemRepository
+    {
+        return $this->items;
+    }
+
+    /** Override to observe spans; the default exports nothing. */
+    protected function tracer(): TracerInterface
+    {
+        return (new NoopTracerProvider())->getTracer('test');
     }
 
     /**
@@ -49,6 +66,11 @@ abstract class ApiTestCase extends TestCase
             $request = $request->withHeader($name, $value);
         }
 
+        return $this->handle($request);
+    }
+
+    protected function handle(\Psr\Http\Message\ServerRequestInterface $request): ResponseInterface
+    {
         return $this->app->handle($request);
     }
 
