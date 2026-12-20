@@ -46,4 +46,13 @@ check "delete item"         204 "${AUTH[@]}" -X DELETE "$BASE_URL/v1/items/$id"
 check "deleted is gone"     404 "${AUTH[@]}" "$BASE_URL/v1/items/$id"
 check "unknown route"       404 "$BASE_URL/nope"
 
+# Security headers: present, and each exactly once (app and edge both set some).
+headers="$(curl -sS -D - -o /dev/null "$BASE_URL/v1/items")"
+for header in X-Content-Type-Options X-Frame-Options Content-Security-Policy Cache-Control; do
+  count="$(grep -ci "^$header:" <<<"$headers" || true)"
+  [[ "$count" == "1" ]] || { echo "FAIL  header $header appears $count times (expected 1)" >&2; exit 1; }
+done
+echo "ok    security headers present once each"
+pass=$((pass + 1))
+
 echo "smoke: $pass checks passed against $BASE_URL"

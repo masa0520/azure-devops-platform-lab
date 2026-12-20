@@ -3,7 +3,7 @@
 # known W3C traceparent, then asks Jaeger for that trace and verifies that
 #   1. the API's server span continues the caller's trace (correct parent),
 #   2. the database span is a child of the server span.
-# No cloud side effects.
+# The item it creates is deleted again on exit. No cloud side effects.
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
@@ -15,11 +15,22 @@ trace_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 parent_span_id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 traceparent="00-${trace_id}-${parent_span_id}-01"
 
-status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+body_file="$(mktemp)"
+item_id=""
+cleanup() { # delete the item this check created, whatever the outcome
+  if [[ -n "$item_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -H "Authorization: Bearer ${TOKEN}" "${BASE_URL}/v1/items/${item_id}" || true
+  fi
+  rm -f "$body_file"
+}
+trap cleanup EXIT
+
+status="$(curl -sS -o "$body_file" -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -H "traceparent: ${traceparent}" \
   -H "Authorization: Bearer ${TOKEN}" \
   -d '{"name":"trace-check"}' "${BASE_URL}/v1/items")"
 [[ "$status" == "201" ]] || { echo "FAIL  create returned $status" >&2; exit 1; }
+item_id="$(sed -n 's/.*"id":"\([0-9a-f-]\{36\}\)".*/\1/p' "$body_file")"
 echo "ok    request sent (trace ${trace_id})"
 
 deadline=$((SECONDS + TIMEOUT_SECONDS))
