@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Milestone 4 — Entra ID access-token validation (offline).** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 5 — Terraform modules and environments, tested offline.** The infrastructure is fully written and tested with mocked providers, but **nothing has been provisioned**: no Azure login, no `plan`, no `apply`. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -59,7 +59,7 @@ Full detail: [docs/architecture.md](docs/architecture.md).
 | Web tier | nginx (minimal Alpine build, non-root) + php-fpm | Two containers in one Container App (sidecar pattern) |
 | Containers | Docker, multi-stage builds, Docker Compose | Same images locally and in Azure |
 | Compute | Azure Container Apps (Consumption) | No Kubernetes to operate; scale to zero |
-| IaC | Terraform (`azurerm` 4.x), TFLint, Trivy config scan | Remote state in Azure Storage |
+| IaC | Terraform 1.17 (`azurerm` 5.16, `azapi` 2.14 for the managed OpenTelemetry agent), TFLint + azurerm ruleset, Trivy config scan, `terraform test` with mock providers | Remote state in Azure Storage (milestone 7) |
 | CI/CD | GitHub Actions, GitHub Environments | OIDC federation to Entra ID |
 | Registry | GitHub Container Registry (public package) → ACR later | See ADR-003 |
 | Identity | Microsoft Entra ID, user-assigned managed identities | No client secrets anywhere |
@@ -69,7 +69,7 @@ Full detail: [docs/architecture.md](docs/architecture.md).
 
 Kubernetes/AKS is intentionally **out of scope** (see ADR-001).
 
-## Repository layout (planned)
+## Repository layout
 
 ```text
 azure-devops-platform-lab/
@@ -149,6 +149,26 @@ Configuration: `AUTH_ISSUER`, `AUTH_AUDIENCE` (comma-separated), and `AUTH_JWKS_
 - **Traces:** open Jaeger at http://127.0.0.1:16686 and pick the `adpl-api` service. Each API request is one server span (`GET /v1/items/{id}`), with a child span per database call (`SELECT items`). Send a W3C `traceparent` header and the API continues your trace. Health probes are not traced.
 - **Logs:** every line is JSON. `docker compose logs api` shows application logs carrying `trace_id` / `span_id`; `docker compose logs edge` shows one JSON access-log line per request including the incoming `traceparent`.
 - Path: API → OTLP/HTTP (JSON) → OpenTelemetry Collector (scrubs sensitive attributes, batches) → Jaeger. In Azure, the Container Apps managed OpenTelemetry agent replaces the Collector and sends to Application Insights; the app is unchanged.
+
+### Infrastructure (offline, $0)
+
+```bash
+make infra        # terraform fmt, validate, TFLint and terraform test, all offline
+```
+
+`infra/` holds six modules and two environments:
+
+| Path | What it builds |
+|---|---|
+| `modules/conventions` | Names (CAF abbreviations) and mandatory tags. No resources; the rules are unit-tested |
+| `modules/observability` | Log Analytics (daily cap, 30-day retention, no shared-key ingestion) and workspace-based Application Insights |
+| `modules/key-vault` | Key Vault in RBAC mode, soft delete, purge protection (prod), audit logs |
+| `modules/identity` | The app's user-assigned managed identity; only reader roles on single resources can be granted |
+| `modules/container-apps` | Container Apps environment, the managed OpenTelemetry agent, and the API app (`edge` + `api` containers, probes, scale rule, Key Vault references) |
+| `modules/platform` | Wires the modules into one environment |
+| `envs/dev`, `envs/prod` | Root configurations: backend, providers, settings. Dev scales to zero; prod is designed, not deployed |
+
+The checks never reach Azure: `init -backend=false`, mock providers in every test, and `scripts/terraform-check.sh` removes `ARM_*` credentials before running. 40 tests cover naming, tags, cost limits, secure defaults, and that bad input (mutable image tags, broad roles, plain-text secrets, unlimited log ingestion) is rejected.
 
 ### Security scans (local, same as CI)
 

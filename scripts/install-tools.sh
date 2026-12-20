@@ -57,6 +57,23 @@ if ! installed actionlint "$ACTIONLINT_VERSION"; then
   mark actionlint "$ACTIONLINT_VERSION"
 fi
 
+# unzip <zip> <member> <dir>: stdlib Python, so no unzip package is needed
+unzip_one() { python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$1" "$2" "$3"; }
+
+if ! installed terraform "$TERRAFORM_VERSION"; then
+  fetch "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+    "$TERRAFORM_SHA256" "$WORK/terraform.zip"
+  unzip_one "$WORK/terraform.zip" terraform "$WORK" && install -m 0755 "$WORK/terraform" "$BIN/terraform"
+  mark terraform "$TERRAFORM_VERSION"
+fi
+
+if ! installed tflint "$TFLINT_VERSION"; then
+  fetch "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip" \
+    "$TFLINT_SHA256" "$WORK/tflint.zip"
+  unzip_one "$WORK/tflint.zip" tflint "$WORK" && install -m 0755 "$WORK/tflint" "$BIN/tflint"
+  mark tflint "$TFLINT_VERSION"
+fi
+
 SEMGREP_LOCK_HASH="$(sha256sum "$ROOT/tools/semgrep-requirements.txt" | cut -d' ' -f1)"
 if ! installed semgrep "$SEMGREP_LOCK_HASH"; then
   rm -rf "$TOOLS/semgrep-venv"

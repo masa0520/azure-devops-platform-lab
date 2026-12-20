@@ -82,15 +82,17 @@ infra/
 │   ├── variables.tf / outputs.tf / versions.tf
 │   └── README.md               # exact manual procedure, state migration to remote backend
 ├── modules/
-│   ├── observability/          # Log Analytics (daily cap, 30d retention), App Insights, action group, alert rules
-│   ├── key-vault/              # RBAC-mode vault, diagnostics, role assignments
-│   ├── identity/               # user-assigned MI for the app + its role assignments
-│   ├── container-apps/         # environment + app: containers, probes, scale rules, ingress, KV secret refs
+│   ├── conventions/            # names (CAF) + mandatory tags; no resources, unit-tested rules
+│   ├── observability/          # Log Analytics (daily cap, 30d retention), App Insights; alerts in milestone 10
+│   ├── key-vault/              # RBAC-mode vault, soft delete, purge protection (prod), audit logs
+│   ├── identity/               # user-assigned MI for the app + allow-listed role assignments
+│   ├── container-apps/         # environment, managed OTel agent (azapi), app: containers, probes, scale, ingress, KV refs
+│   ├── platform/               # composes the modules into one environment (used by envs/dev and envs/prod)
 │   └── database/               # milestone 9; Entra-only auth, backups, stop/auto-pause where supported
 │   (each module: main.tf, variables.tf, outputs.tf, versions.tf, README.md, tests/*.tftest.hcl)
 └── envs/
-    ├── dev/                    # root module: backend.tf, providers.tf, main.tf (composes modules),
-    │                           # variables.tf, dev.auto.tfvars (non-secret only), outputs.tf
+    ├── dev/                    # root module: backend.tf, providers.tf, versions.tf, main.tf (calls platform),
+    │                           # variables.tf, dev.auto.tfvars (non-secret only), outputs.tf, tests/, lock file
     └── prod/                   # same shape; designed and validated, NOT deployed in this lab
 ```
 
@@ -100,8 +102,8 @@ Conventions:
 - **Modules are small and composable**; no module wraps a single resource without adding policy (naming, tags, diagnostics, secure defaults).
 - **Naming** follows Cloud Adoption Framework abbreviations: `rg-adpl-dev-jpe`, `cae-…`, `ca-adpl-api-dev`, `kv-adpl-dev-<suffix>`, `log-…`, `appi-…`, `id-…`.
 - **Mandatory tags:** `project`, `env`, `owner`, `cost-center`, `managed-by=terraform`, `expires-on` (dev).
-- **Versions pinned:** `required_version`, `azurerm ~> 4.x`, `.terraform.lock.hcl` committed.
-- **Image tags are not owned by Terraform:** `lifecycle { ignore_changes = [template[0].container[0].image, template[0].container[1].image] }` — one path per container (`edge` and `api`), and a `terraform test` asserts the list matches the container count. The deploy-app workflow deploys **both** images by digest (ADR-006). Terraform owns everything else. Exact attribute paths are confirmed against the pinned `azurerm` version at implementation.
+- **Versions pinned:** Terraform `~> 1.17`, `azurerm ~> 5.16`, `azapi ~> 2.14` (only for the environment's managed OpenTelemetry agent, which `azurerm` does not expose; API `Microsoft.App/managedEnvironments@2026-07-01`). `.terraform.lock.hcl` is committed for `envs/*` with hashes for Linux, macOS and Windows.
+- **Image tags are not owned by Terraform:** `lifecycle { ignore_changes = [template[0].container[0].image, template[0].container[1].image] }` — one path per container (`edge` and `api`), and a `terraform test` asserts the list matches the container count. The deploy-app workflow deploys **both** images by digest (ADR-006). Terraform owns everything else. The paths and the two-container order are asserted by `terraform test` (milestone 5).
 - **Offline testing:** `terraform test` with `mock_provider "azurerm"` verifies module logic (naming, tags, probes, scale limits, no public-blob settings) with zero credentials and zero cost.
 
 ## 6. GitHub Actions design

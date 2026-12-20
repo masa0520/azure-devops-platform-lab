@@ -68,3 +68,5 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 *~
+# Modules are libraries: only root configurations (infra/envs/*) commit a lock file.
+infra/modules/**/.terraform.lock.hcl

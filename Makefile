@@ -1,4 +1,4 @@
-.PHONY: help env dev-auth token up down reset logs test test-unit stan smoke trace-check tools scan scan-secrets scan-sast scan-images scan-config lint
+.PHONY: help env dev-auth token up down reset logs test test-unit stan smoke trace-check tools scan scan-secrets scan-sast scan-images scan-config lint infra tf-fmt tf-validate tf-lint tf-test
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -65,9 +65,9 @@ scan-sast: tools ## Semgrep: custom rule tests, then registry + custom rules
 	cd .semgrep && ../$(TOOLS)/semgrep --test --metrics=off .
 	$(TOOLS)/semgrep scan $(SEMGREP_FLAGS) --sarif-output=$(REPORTS)/semgrep.sarif
 
-scan-config: tools ## Trivy misconfiguration scan (Dockerfiles; Terraform from milestone 5)
+scan-config: tools ## Trivy misconfiguration scan (Dockerfiles, Compose, Terraform)
 	@mkdir -p $(REPORTS)
-	$(TOOLS)/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs app/vendor --skip-dirs .tools .
+	$(TOOLS)/trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs app/vendor --skip-dirs .tools --skip-dirs '**/.terraform' .
 
 lint: tools env ## hadolint, actionlint, composer validate
 	$(TOOLS)/hadolint app/Dockerfile edge/Dockerfile
@@ -84,3 +84,21 @@ scan-images: tools ## Build runtime images, Trivy CVE scan, CycloneDX SBOMs
 	  $(TOOLS)/trivy image --quiet --format sarif --output $(REPORTS)/$$image.trivy.sarif $(TRIVY_REPORT_FLAGS) $$image:scan || exit 1; \
 	  $(TOOLS)/trivy image --quiet $(TRIVY_IMAGE_FLAGS) $$image:scan || exit 1; \
 	done
+
+# ---------------------------------------------------------------------------
+# Infrastructure as code: offline only. No Azure login, no plan, no apply.
+# ---------------------------------------------------------------------------
+infra: tools ## All offline Terraform checks: fmt, validate, TFLint, tests
+	./scripts/terraform-check.sh all
+
+tf-fmt: tools ## terraform fmt -check
+	./scripts/terraform-check.sh fmt
+
+tf-validate: tools ## terraform validate every module and environment
+	./scripts/terraform-check.sh validate
+
+tf-lint: tools ## TFLint with the azurerm ruleset
+	./scripts/terraform-check.sh lint
+
+tf-test: tools ## terraform test with mocked providers
+	./scripts/terraform-check.sh test

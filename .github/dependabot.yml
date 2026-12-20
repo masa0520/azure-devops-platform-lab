@@ -52,3 +52,18 @@ updates:
       default-days: 7
     commit-message:
       prefix: build
+
+  # Terraform providers in the root configurations (lock files updated too).
+  - package-ecosystem: terraform
+    directories:
+      - /infra/envs/dev
+      - /infra/envs/prod
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: infra
+    groups:
+      providers:
+        patterns: ["*"]
