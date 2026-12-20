@@ -1,4 +1,4 @@
-.PHONY: help env up down reset logs test test-unit stan smoke trace-check tools scan scan-secrets scan-sast scan-images scan-config lint
+.PHONY: help env dev-auth token up down reset logs test test-unit stan smoke trace-check tools scan scan-secrets scan-sast scan-images scan-config lint
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -6,7 +6,13 @@ help: ## Show targets
 env: ## Create .env from the template if missing
 	@test -f .env || cp .env.example .env
 
-up: env ## Build and start the local stack (http://127.0.0.1:8080)
+dev-auth: ## Create the local signing key pair (git-ignored .local/auth/)
+	@./scripts/dev-auth.py keys
+
+token: ## Print a local access token: make -s token [PERMS="Items.Read"]
+	@./scripts/dev-auth.py token $(PERMS)
+
+up: env dev-auth ## Build and start the local stack (http://127.0.0.1:8080)
 	docker compose up -d --build --wait db api edge otel-collector jaeger
 
 down: ## Stop the stack (keeps data)

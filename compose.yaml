@@ -18,6 +18,14 @@ x-otel-env: &otel-env
   OTEL_SERVICE_NAME: adpl-api
   OTEL_TRACES_SAMPLER_ARG: "1.0"
 
+# Access-token validation. Locally the "identity provider" is
+# scripts/dev-auth.py: its public JWKS is mounted read-only; the private key
+# never leaves .local/auth/. In Azure these point at the Entra ID tenant.
+x-auth-env: &auth-env
+  AUTH_ISSUER: https://login.adpl.localhost/local-tenant/v2.0
+  AUTH_AUDIENCE: api://adpl-api-local
+  AUTH_JWKS_FILE: /run/auth/jwks.json
+
 x-api-build: &api-build
   context: ./app
   target: runtime
@@ -65,7 +73,9 @@ services:
     <<: *hardening
     build: *api-build
     environment:
-      <<: [*db-env, *otel-env]
+      <<: [*db-env, *otel-env, *auth-env]
+    volumes:
+      - ./.local/auth/public:/run/auth:ro
     # api owns the network namespace that edge joins (sidecar model), so the
     # published port lives here.
     ports:

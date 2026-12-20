@@ -12,7 +12,7 @@ Every milestone ends with a reviewable change. **Gate** = explicit owner approva
 | 5 | Terraform (offline) | Modules, `envs/dev`, `envs/prod`, `terraform test` with mocks, `infra-ci.yml` (no plan job yet) | fmt/validate/TFLint/Trivy/test green | $0 | — |
 | 6 | Release to GHCR | `release.yml`, digest-pinned images, provenance attestation | Signed image visible in GHCR | $0 | Approve publishing a public image |
 | 7 | Azure bootstrap | State storage, 3 pipeline identities + federated credentials, budget, Policy — **applied by the owner by hand** | `infra-ci` plan job runs via OIDC | < $0.20/mo | **Approve Azure resources** |
-| 8 | Dev environment | `deploy-infra.yml`, `deploy-app.yml`; LA, App Insights, KV, MI, ACA env + app | Approved plan applied by pipeline; smoke test passes; Entra app registration protects API | ≈ $0–3/mo | **Approve apply** |
+| 8 | Dev environment | `deploy-infra.yml`, `deploy-app.yml`; LA, App Insights, KV, MI, ACA env + app | Approved plan applied by pipeline; smoke test passes; Entra app registration protects API (v2.0 tokens, `idtyp` optional claim, no redirect URIs) | ≈ $0–3/mo | **Approve apply** |
 | 9 | Database in Azure | `database` module, Entra-only auth, backups | Items persist; restore runbook tested | $0–20/mo | **Approve DB option** |
 | 10 | Operations | Alerts, action group, runbooks, failure drills (bad deploy, DB down, KV RBAC removed) with evidence | Each drill documented with detection time and recovery | ≈ $0–2/mo | Approve alerts |
 | 11 | Production design | `envs/prod` reviewed: multiple-revision canary, `minReplicas ≥ 1`, VNet + private endpoints, ACR — **documented and validated, not deployed** | ADRs + cost comparison | $0 | — |

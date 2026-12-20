@@ -19,7 +19,7 @@ Trust boundaries: (1) developer workstation → GitHub, (2) GitHub Actions → A
 
 | Threat | Example | Mitigation |
 |---|---|---|
-| Spoofing | Forged JWT calling the API | Signature check against Entra JWKS, strict `iss`/`aud`/`exp`/`nbf`, allow-listed algorithms (RS256 only), app-role check |
+| Spoofing | Forged JWT calling the API | Signature check against Entra JWKS, strict `iss`/`aud`/`exp`/`nbf`, allow-listed algorithms (RS256 only, checked before key lookup), `exp` required, ID tokens refused (`idtyp` required, API registration has no redirect URIs), per-route permission check; tested offline incl. `alg: none`, HS256-with-public-key confusion, tampered claims and wrong-key signatures |
 | Spoofing | Another repo/workflow assuming the deploy identity | Federated credential subject pinned to the repository + environment (`…:environment:<env>`, in whatever subject format — classic or ID-based — the repository's tokens actually carry); audience `api://AzureADTokenExchange` |
 | Tampering | Modified image between build and deploy | Deploy by digest only; build provenance attestation; verify attestation before deploy |
 | Tampering | Malicious change to workflows or Terraform | Branch protection, required reviews, CODEOWNERS on `.github/` and `infra/`, plan reviewed before apply |

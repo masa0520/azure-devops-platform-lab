@@ -19,6 +19,11 @@ final class InMemoryItemRepository implements ItemRepository
     private int $clock = 0;
     public bool $failNext = false;
 
+    public function count(): int
+    {
+        return count($this->items);
+    }
+
     public function list(int $limit, ?Cursor $after): array
     {
         $this->maybeFail();

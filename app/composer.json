@@ -9,6 +9,7 @@
         "ext-mbstring": "*",
         "ext-pdo": "*",
         "ext-pdo_pgsql": "*",
+        "firebase/php-jwt": "^7.3",
         "guzzlehttp/guzzle": "^7",
         "monolog/monolog": "^3.8",
         "open-telemetry/api": "^1",
