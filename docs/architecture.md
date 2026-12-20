@@ -140,7 +140,15 @@ Initial alerts (each links to a runbook in `docs/runbooks/`): 5xx ratio > 5 % fo
 
 Cost controls on telemetry: Log Analytics daily cap, 30-day retention, trace sampling (100 % locally, ~10–20 % in Azure), DEBUG logging off outside local.
 
-Locally the same instrumentation sends to an OTel Collector + Jaeger in Compose, so instrumentation is verified before any Azure cost.
+Locally the same instrumentation sends to an OTel Collector + Jaeger in Compose, so instrumentation is verified before any Azure cost. `make trace-check` (also run in CI) proves that a request produces a server span that continues the caller's trace and a child database span.
+
+Implementation notes (milestone 3):
+- Manual instrumentation with the OpenTelemetry PHP SDK: a PSR-15 middleware creates the server span (W3C trace-context extraction, HTTP semantic-convention attributes, named after the route template), and a repository decorator creates one client span per database operation. No C extension is needed.
+- Export is OTLP/HTTP with JSON and happens **after** the response is sent (`fastcgi_finish_request()`), so a slow or missing collector never adds request latency.
+- php-fpm shares nothing between requests, so spans are batched per request; cross-request batching is the collector's job (it sits next to the app). Export is a single attempt with a 1 s default timeout (`OTEL_EXPORTER_OTLP_TIMEOUT`), bounding how long a worker can be held during a collector outage.
+- Sampling uses the standard `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` variables (default `parentbased_traceidratio`, ratio 1.0 locally).
+- `/healthz` and `/readyz` are not traced: probes run every few seconds per replica and would dominate ingestion cost.
+- Not recorded, by design: query strings, headers, bodies, SQL parameters. The Collector additionally deletes `url.query`, any `http.*.header.*` and `db.query.parameter.*` attributes.
 
 ## 8. Failure scenarios and recovery
 

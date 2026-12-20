@@ -1,4 +1,4 @@
-.PHONY: help env up down reset logs test test-unit stan smoke tools scan scan-secrets scan-sast scan-images scan-config lint
+.PHONY: help env up down reset logs test test-unit stan smoke trace-check tools scan scan-secrets scan-sast scan-images scan-config lint
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -7,7 +7,7 @@ env: ## Create .env from the template if missing
 	@test -f .env || cp .env.example .env
 
 up: env ## Build and start the local stack (http://127.0.0.1:8080)
-	docker compose up -d --build --wait db api edge
+	docker compose up -d --build --wait db api edge otel-collector jaeger
 
 down: ## Stop the stack (keeps data)
 	docker compose down
@@ -29,6 +29,9 @@ stan: env ## Static analysis (PHPStan, level max)
 
 smoke: ## End-to-end check against the running stack
 	./scripts/smoke.sh
+
+trace-check: ## Verify a request's trace (server + DB span) reaches Jaeger
+	./scripts/trace-check.sh
 
 # ---------------------------------------------------------------------------
 # Security scans and linters (same tools and settings as CI)

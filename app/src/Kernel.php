@@ -17,6 +17,9 @@ use App\Http\Middleware\ResponseHeadersMiddleware;
 use App\Item\ItemRepository;
 use App\Item\ItemValidator;
 use Psr\Container\ContainerInterface;
+use App\Telemetry\RouteSpanMiddleware;
+use App\Telemetry\TracingMiddleware;
+use OpenTelemetry\API\Trace\TracerInterface;
 use Psr\Log\LoggerInterface;
 use Slim\App;
 use Slim\Factory\AppFactory;
@@ -31,7 +34,12 @@ final class Kernel
     /**
      * @return App<ContainerInterface|null>
      */
-    public static function create(ItemRepository $items, DatabaseHealth $health, LoggerInterface $logger): App
+    public static function create(
+        ItemRepository $items,
+        DatabaseHealth $health,
+        LoggerInterface $logger,
+        TracerInterface $tracer,
+    ): App
     {
         $app = AppFactory::create();
         $validator = new ItemValidator();
@@ -47,11 +55,16 @@ final class Kernel
             $group->delete('/{id}', new DeleteItemAction($items));
         });
 
-        // Middleware runs last-added-first: headers wrap errors wrap routing.
+        // Middleware runs last-added-first, so from the outside in:
+        // tracing -> headers -> errors -> routing -> route span naming -> action.
+        // Tracing is outermost so the span covers error rendering and records
+        // the final status code.
+        $app->add(new RouteSpanMiddleware());
         $app->addRoutingMiddleware();
         $errors = $app->addErrorMiddleware(false, false, false);
         $errors->setDefaultErrorHandler(new ErrorHandler($app->getResponseFactory(), $logger));
         $app->add(new ResponseHeadersMiddleware());
+        $app->add(new TracingMiddleware($tracer));
 
         return $app;
     }
