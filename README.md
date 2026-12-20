@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Milestone 3 — local observability (JSON logs, OpenTelemetry traces).** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 4 — Entra ID access-token validation (offline).** No Terraform code and no Azure resources exist yet. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -102,6 +102,7 @@ Requires Docker with Compose v2 and `make`.
 
 ```bash
 make up      # build and start nginx + php-fpm + PostgreSQL + OTel Collector + Jaeger
+             # (first run also creates a local signing key pair in .local/auth/)
 make smoke   # end-to-end checks against the running stack (http://127.0.0.1:8080)
 make trace-check  # a request's trace (server + database span) arrives in Jaeger
 make test    # PHPUnit: unit + integration (real PostgreSQL, separate app_test database)
@@ -113,15 +114,35 @@ make down    # stop (make reset also deletes local data)
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/healthz` | Liveness — no dependencies |
-| GET | `/readyz` | Readiness — checks the database (503 when unavailable) |
-| GET | `/v1/items?limit=20&cursor=…` | List, newest first, keyset pagination (`next_cursor`) |
-| POST | `/v1/items` | Create `{"name": "…", "description": "…"}` → 201 + `Location` |
-| GET | `/v1/items/{id}` | Fetch one |
-| PATCH | `/v1/items/{id}` | Partial update (JSON merge-patch semantics) |
-| DELETE | `/v1/items/{id}` | Delete → 204 |
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| GET | `/healthz` | anonymous | Liveness — no dependencies |
+| GET | `/readyz` | anonymous | Readiness — checks the database (503 when unavailable) |
+| GET | `/v1/items?limit=20&cursor=…` | `Items.Read` | List, newest first, keyset pagination (`next_cursor`) |
+| POST | `/v1/items` | `Items.Write` | Create `{"name": "…", "description": "…"}` → 201 + `Location` |
+| GET | `/v1/items/{id}` | `Items.Read` | Fetch one |
+| PATCH | `/v1/items/{id}` | `Items.Write` | Partial update (JSON merge-patch semantics) |
+| DELETE | `/v1/items/{id}` | `Items.Write` | Delete → 204 |
 
-Errors are RFC 9457 `application/problem+json` (400, 404, 405, 413, 415, 422, 500, 503); unknown fields are rejected. Authentication (Entra ID) arrives in milestone 4.
+Errors are RFC 9457 `application/problem+json` (400, 401, 403, 404, 405, 413, 415, 422, 500, 503); unknown fields are rejected.
+
+### Authentication (Microsoft Entra ID)
+
+`/v1` routes need an OAuth 2.0 bearer access token issued by Entra ID (v2.0). The API checks the RS256 signature against the tenant's published keys, then issuer, audience, expiry and not-before, and that it is an access token rather than an ID token (calling app in `azp`/`appid`, and the `idtyp` claim, which only access tokens carry). Each route then needs a permission, held as an **app role** (`roles`, client-credentials callers) or a **delegated scope** (`scp`, signed-in users). `Items.Write` does not imply `Items.Read`.
+
+- **401** — missing, malformed or invalid token (`WWW-Authenticate: Bearer … error="invalid_token"`). The reason is logged, never returned, and the token is never logged.
+- **403** — valid token without the permission (`error="insufficient_scope", scope="Items.Write"`).
+- **503** — signing keys cannot be loaded at all (cached keys are used through a short Entra outage).
+
+Locally there is no tenant: `scripts/dev-auth.py` plays Entra ID. It creates a key pair in the git-ignored `.local/auth/` (the API gets only the public JWKS in `.local/auth/public/`, mounted read-only) and signs test tokens:
+
+```bash
+TOKEN=$(make -s token)                       # Items.Read + Items.Write
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/v1/items
+READ=$(make -s token PERMS="Items.Read")     # read-only: POST/PATCH/DELETE give 403
+```
+
+Configuration: `AUTH_ISSUER`, `AUTH_AUDIENCE` (comma-separated), and `AUTH_JWKS_URI` (https, Entra) or `AUTH_JWKS_FILE` (only allowed when `APP_ENV` is `local`/`test`). There is no switch to turn authentication off.
 
 ### Observability (local)
 

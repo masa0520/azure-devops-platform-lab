@@ -9,6 +9,7 @@ set -euo pipefail
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
 JAEGER_URL="${JAEGER_URL:-http://127.0.0.1:16686}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-20}"
+TOKEN="${TOKEN:-$("$(dirname "$0")/dev-auth.py" token Items.Write)}"
 
 trace_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 parent_span_id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
@@ -16,6 +17,7 @@ traceparent="00-${trace_id}-${parent_span_id}-01"
 
 status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -H "traceparent: ${traceparent}" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -d '{"name":"trace-check"}' "${BASE_URL}/v1/items")"
 [[ "$status" == "201" ]] || { echo "FAIL  create returned $status" >&2; exit 1; }
 echo "ok    request sent (trace ${trace_id})"

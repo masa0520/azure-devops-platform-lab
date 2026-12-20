@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Http;
 
+use App\Auth\TokenVerifier;
 use App\Item\ItemRepository;
 use App\Kernel;
 use App\Telemetry\TraceContextProcessor;
 use App\Tests\Support\FakeDatabaseHealth;
+use App\Tests\Support\InMemoryKeySetProvider;
 use App\Tests\Support\InMemoryItemRepository;
+use App\Tests\Support\TestTokens;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
 use OpenTelemetry\API\Trace\NoopTracerProvider;
@@ -25,6 +28,9 @@ abstract class ApiTestCase extends TestCase
     protected InMemoryItemRepository $items;
     protected FakeDatabaseHealth $health;
     protected TestHandler $logs;
+    protected InMemoryKeySetProvider $keySet;
+    /** Sent as the bearer token unless a test sets its own Authorization header; null sends none. */
+    protected ?string $token;
     /** @var App<ContainerInterface|null> */
     private App $app;
 
@@ -33,8 +39,16 @@ abstract class ApiTestCase extends TestCase
         $this->items = new InMemoryItemRepository();
         $this->health = new FakeDatabaseHealth();
         $this->logs = new TestHandler();
+        $this->keySet = new InMemoryKeySetProvider(TestTokens::jwks());
+        $this->token = TestTokens::token();
         $logger = new Logger('test', [$this->logs], [new TraceContextProcessor()]);
-        $this->app = Kernel::create($this->repository(), $this->health, $logger, $this->tracer());
+        $this->app = Kernel::create(
+            $this->repository(),
+            $this->health,
+            $logger,
+            $this->tracer(),
+            new TokenVerifier(TestTokens::config(), $this->keySet),
+        );
     }
 
     /** Override to decorate the repository (e.g. with tracing). */
@@ -71,6 +85,10 @@ abstract class ApiTestCase extends TestCase
 
     protected function handle(\Psr\Http\Message\ServerRequestInterface $request): ResponseInterface
     {
+        if ($this->token !== null && !$request->hasHeader('Authorization')) {
+            $request = $request->withHeader('Authorization', 'Bearer ' . $this->token);
+        }
+
         return $this->app->handle($request);
     }
 
