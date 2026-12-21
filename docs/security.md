@@ -72,7 +72,7 @@ Terraform state: Entra-authenticated access only (`use_azuread_auth = true`, `sh
 | SAST | Semgrep (`p/php`, `p/owasp-top-ten`, `p/secrets`, custom rules for unsafe SQL and logging of headers) |
 | Secrets | Gitleaks pre-commit and CI; GitHub push protection |
 | Container | Multi-stage build, pinned base image digests, Trivy image scan (fail on fixable HIGH/CRITICAL), SBOM (CycloneDX) |
-| IaC | TFLint (azurerm ruleset), Trivy config scan, `terraform test` asserting secure defaults |
+| IaC | TFLint (azurerm ruleset), Trivy config scan, `terraform test` asserting secure defaults and rejecting insecure input (`make infra`, `infra-ci.yml`) |
 | Provenance | `actions/attest-build-provenance` on the pushed digest; deploy verifies with `gh attestation verify` |
 | Reporting | All scanners upload SARIF to GitHub code scanning; exceptions recorded in `.trivyignore` / `.semgrepignore` with reason and expiry |
 
@@ -85,6 +85,15 @@ Terraform state: Entra-authenticated access only (`use_azuread_auth = true`, `sh
 - Containers: fixed non-root UIDs (php-fpm 82, nginx 10101), no privileged ports (nginx on 8080), application code owned by root and not writable by the process, health endpoints expose no internals. Locally the root filesystem is read-only with a tmpfs `/tmp`, all Linux capabilities are dropped and `no-new-privileges` is set, which proves the images need none of them. Container Apps does not expose these settings today (to be re-checked at milestone 8), so in Azure the guarantee rests on the non-root user and file ownership.
 - nginx: security headers (`X-Content-Type-Options`, `Content-Security-Policy: default-src 'none'`, `Strict-Transport-Security`), `server_tokens off`, body-size limit and client timeouts; only Alpine's core nginx package, no optional modules.
 - PHP: `expose_php=Off`, `display_errors=Off`, prepared statements only, strict input validation, RFC 7807 error bodies without stack traces.
+
+**Accepted scanner findings (milestone 5).** Two Trivy rules are suppressed inline, each with its reason in the code:
+
+- `AVD-AZU-0013` (Key Vault firewall default `Allow`): see the bullet above. Access stays RBAC-only and audit-logged, and the app identity can read secrets from this one vault only. Removed when milestone 11 adds private endpoints.
+- `AVD-AZU-0016` (purge protection off): dev only, so the environment can be destroyed and recreated. Prod sets it on, and `envs/prod` tests assert it.
+
+TFLint's `azurerm_resources_missing_prevent_destroy` is also suppressed on the vault: `prevent_destroy` cannot depend on a variable, and dev must be destroyable. Prod relies on purge protection, soft delete and plan review instead.
+
+Guardrails enforced as variable validation, so a bad change fails `terraform test` before any plan: images must be pinned by digest; secret-looking variable names must come from Key Vault; secret references must be versionless Key Vault URIs; the app identity can only receive Key Vault Secrets User, AcrPull or Monitoring Metrics Publisher, each on a single resource; log ingestion must have a daily cap.
 
 **Prod design (documented, not deployed — cost in cost-management.md):** VNet-integrated environment, private endpoints + private DNS for Key Vault/DB/ACR, public network access disabled, NAT gateway for fixed egress, optional Front Door with WAF, Defender for Containers.
 

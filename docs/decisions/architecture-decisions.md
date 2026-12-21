@@ -17,9 +17,11 @@ Format: context → decision → alternatives considered → consequences. Statu
 
 ## ADR-002 — Terraform for infrastructure as code
 
-**Decision.** Terraform with the `azurerm` provider (4.x).
+**Decision.** Terraform with the `azurerm` provider (5.x; 5.16 at milestone 5), and `azapi` only where `azurerm` lacks a setting.
 **Alternatives.** *Bicep* — first-class Azure support, no state file, but Azure-only and less common in multi-cloud job postings. *Pulumi* — real programming languages, smaller Azure community. *ARM templates* — verbose.
 **Consequences.** Portable skill set, large module ecosystem, `terraform test` with mock providers for offline tests. Cost: state must be managed securely (ADR-011); new Azure features sometimes reach `azurerm` later (fallback: `azapi` provider for specific resources).
+
+**Implementation (milestone 5).** One gap was found: `azurerm` 5.16 has no setting for the Container Apps environment's managed OpenTelemetry agent. It is configured with one `azapi_update_resource` on `Microsoft.App/managedEnvironments@2026-07-01`, whose `appInsightsConfiguration` and `openTelemetryConfiguration` were checked against the published REST API specification. A `modules/conventions` module holds naming and tagging as tested code instead of a wiki page. Tests run with `mock_provider` only; every check is `make infra`.
 
 ## ADR-003 — GHCR (public package) first, ACR later
 
@@ -66,6 +68,8 @@ Format: context → decision → alternatives considered → consequences. Statu
 **Alternatives.** *Logs only* — cheaper, no tracing. *Third-party APM* — cost, vendor lock-in.
 **Consequences.** Vendor-neutral instrumentation verified locally for free; exact managed-agent capabilities must be verified at implementation.
 **Implementation (milestone 3).** Manual instrumentation rather than the `ext-opentelemetry` auto-instrumentation extension: no compiled extension to track against PHP 8.6, explicit and reviewable span boundaries, and the SDK built in code (`TracerProviderFactory`) instead of environment autoloading. OTLP/HTTP with JSON avoids a protobuf/gRPC extension. The SDK's own diagnostics go through the application's JSON logger. Trade-off: new libraries (e.g. an HTTP client) are not traced automatically; each needs a decorator or middleware.
+
+**Milestone 5 configuration.** The agent sends **traces only** to Application Insights. Logs keep the stdout → Log Analytics path (diagnostic settings), so each log line is stored once. Open item for milestone 8: Container Apps injects `OTEL_EXPORTER_OTLP_*` variables pointing at the agent; the app exports OTLP/HTTP, so the injected protocol and port must be checked on first deploy. If the agent only offers gRPC, the fallback is the OTel Collector sidecar described above.
 
 ## ADR-010 — Database: PostgreSQL locally; Azure option pending owner decision
 

@@ -1,0 +1,60 @@
+# Infrastructure CI: offline Terraform checks on every change under infra/.
+#
+# No Azure access at all: no OIDC token (id-token is not granted), no
+# credentials, no backend (`init -backend=false`), mock providers in tests.
+# A plan job against a real subscription arrives with milestone 7, behind
+# OIDC and an approval gate; apply is never run from a pull request.
+name: infra-ci
+
+on:
+  pull_request:
+    paths: &infra-paths
+      - infra/**
+      - .tflint.hcl
+      - scripts/terraform-check.sh
+      - scripts/install-tools.sh
+      - tools/versions.env
+      - .github/workflows/infra-ci.yml
+  push:
+    branches: [main]
+    paths: *infra-paths
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: infra-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  terraform:
+    name: terraform (fmt, validate, TFLint, test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/bin
+            .tools/*.version
+            .tools/semgrep-venv
+          key: tools-${{ runner.os }}-${{ hashFiles('tools/versions.env', 'tools/semgrep-requirements.txt', 'scripts/install-tools.sh') }}
+      - name: Cache Terraform providers and TFLint plugins
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/terraform-plugin-cache
+            ~/.tflint.d/plugins
+          key: tf-plugins-${{ runner.os }}-${{ hashFiles('infra/envs/*/.terraform.lock.hcl', '.tflint.hcl') }}
+      - name: Offline Terraform checks
+        env:
+          # TFLint downloads its ruleset from GitHub releases; the token only
+          # raises the rate limit (read-only, this repository).
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make infra
