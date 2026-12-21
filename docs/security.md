@@ -73,7 +73,7 @@ Terraform state: Entra-authenticated access only (`use_azuread_auth = true`, `sh
 | Secrets | Gitleaks pre-commit and CI; GitHub push protection |
 | Container | Multi-stage build, pinned base image digests, Trivy image scan (fail on fixable HIGH/CRITICAL), SBOM (CycloneDX) |
 | IaC | TFLint (azurerm ruleset), Trivy config scan, `terraform test` asserting secure defaults and rejecting insecure input (`make infra`, `infra-ci.yml`) |
-| Provenance | `actions/attest-build-provenance` on the pushed digest; deploy verifies with `gh attestation verify` |
+| Provenance | `actions/attest` (SLSA build provenance + CycloneDX SBOM) on the pushed digest; deploy verifies with `gh attestation verify`. Needs a public repository on GitHub Free; skipped while private (ADR-003) |
 | Reporting | All scanners upload SARIF to GitHub code scanning; exceptions recorded in `.trivyignore` / `.semgrepignore` with reason and expiry |
 
 ## 6. Runtime and network security

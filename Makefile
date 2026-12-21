@@ -49,6 +49,8 @@ SEMGREP_FLAGS := --metrics=off --error --config p/php --config p/owasp-top-ten -
 # Report runs exit non-zero only on tool errors; the gate run fails on findings.
 TRIVY_REPORT_FLAGS := --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
 TRIVY_IMAGE_FLAGS := $(TRIVY_REPORT_FLAGS) --exit-code 1
+# Commit the images are built from (OCI revision label); CI passes github.sha.
+IMAGE_REVISION ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 
 tools: ## Install pinned, checksum-verified scan tools into .tools/
 	./scripts/install-tools.sh
@@ -76,8 +78,8 @@ lint: tools env ## hadolint, actionlint, composer validate
 
 scan-images: tools ## Build runtime images, Trivy CVE scan, CycloneDX SBOMs
 	@mkdir -p $(REPORTS)
-	docker build --target runtime -t adpl-api:scan app
-	docker build -t adpl-edge:scan edge
+	docker build --target runtime --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-api:scan app
+	docker build --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-edge:scan edge
 	@for image in adpl-api adpl-edge; do \
 	  echo "== $$image"; \
 	  $(TOOLS)/trivy image --quiet --format cyclonedx --output $(REPORTS)/$$image.sbom.cdx.json $$image:scan || exit 1; \

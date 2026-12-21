@@ -1,0 +1,149 @@
+# Release: publish the API images to GitHub Container Registry.
+#
+# Runs only from main, after every CI job has passed (ci.yml calls this
+# workflow), or by hand on main. The images are rebuilt, gated by Trivy
+# again, then pushed under a tag that is never overwritten (sha-<full
+# commit SHA>) and identified by digest from then on. No mutable tags such as `latest` are published.
+#
+# Signed build provenance and SBOM attestations are created when the
+# repository is public: on GitHub Free, artifact attestations are available
+# for public repositories only.
+name: release
+
+on:
+  workflow_call:
+    outputs:
+      api_ref:
+        description: Pushed api image, by digest
+        value: ${{ jobs.publish.outputs.api_ref }}
+      edge_ref:
+        description: Pushed edge image, by digest
+        value: ${{ jobs.publish.outputs.edge_ref }}
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish (GHCR, provenance, SBOM)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io/<owner>/adpl-*
+      id-token: write # Sigstore signing certificate for attestations
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      api_ref: ${{ steps.push.outputs.api_ref }}
+      edge_ref: ${{ steps.push.outputs.edge_ref }}
+    env:
+      ATTEST: ${{ !github.event.repository.private }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/bin
+            .tools/*.version
+            .tools/semgrep-venv
+          key: tools-${{ runner.os }}-${{ hashFiles('tools/versions.env', 'tools/semgrep-requirements.txt', 'scripts/install-tools.sh') }}
+      - name: Date for the vulnerability database cache
+        id: date
+        run: echo "today=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Cache Trivy database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/trivy-cache
+          key: trivy-db-${{ steps.date.outputs.today }}
+          restore-keys: trivy-db-
+
+      - name: Build and scan (Trivy gate, CycloneDX SBOM)
+        run: make scan-images IMAGE_REVISION="$GITHUB_SHA"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push the scanned images
+        id: push
+        run: ./scripts/publish-images.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "sha-$GITHUB_SHA"
+
+      - name: Provenance (api)
+        if: env.ATTEST == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.api_name }}
+          subject-digest: ${{ steps.push.outputs.api_digest }}
+          push-to-registry: true
+      - name: SBOM (api)
+        if: env.ATTEST == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.api_name }}
+          subject-digest: ${{ steps.push.outputs.api_digest }}
+          sbom-path: reports/adpl-api.sbom.cdx.json
+          push-to-registry: true
+      - name: Provenance (edge)
+        if: env.ATTEST == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.edge_name }}
+          subject-digest: ${{ steps.push.outputs.edge_digest }}
+          push-to-registry: true
+      - name: SBOM (edge)
+        if: env.ATTEST == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.push.outputs.edge_name }}
+          subject-digest: ${{ steps.push.outputs.edge_digest }}
+          sbom-path: reports/adpl-edge.sbom.cdx.json
+          push-to-registry: true
+
+      - name: Keep SBOMs and scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Summary
+        env:
+          API_REF: ${{ steps.push.outputs.api_ref }}
+          EDGE_REF: ${{ steps.push.outputs.edge_ref }}
+        run: |
+          {
+            echo "### Published images"
+            echo
+            echo "Set these in \`infra/envs/<env>\` as \`initial_images\` (first deploy only):"
+            echo
+            echo '```hcl'
+            echo "initial_images = {"
+            echo "  edge = \"$EDGE_REF\""
+            echo "  api  = \"$API_REF\""
+            echo "}"
+            echo '```'
+            echo
+            if [[ $ATTEST == true ]]; then
+              echo "Provenance and SBOM attested. Verify with:"
+              echo
+              echo '```bash'
+              echo "gh attestation verify oci://$API_REF --owner $GITHUB_REPOSITORY_OWNER"
+              echo '```'
+            else
+              echo "No attestations: the repository is private (GitHub Free attests public repositories only)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
