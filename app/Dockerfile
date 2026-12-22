@@ -53,6 +53,15 @@ LABEL org.opencontainers.image.source="https://github.com/masa0520/azure-devops-
       org.opencontainers.image.title="adpl-api" \
       org.opencontainers.image.description="Azure DevOps Platform Lab sample API (php-fpm)"
 COPY --from=deps --chown=root:root /var/www/app /var/www/app
+# The project licence: MIT asks for its notice to travel with every copy.
+# LICENSE sits at the repository root, outside this build context, so
+# builds pass the root in as the named context "project-root" (Makefile,
+# compose.yaml; the root .dockerignore lets only LICENSE through). Without
+# it Docker looks for an image called project-root instead, which normally
+# fails the build; `make scan-images` (CI and release) also checks that the
+# shipped file is byte-identical to LICENSE, so a wrong source cannot ship.
+# hadolint ignore=DL3022
+COPY --from=project-root LICENSE /usr/share/licenses/adpl/LICENSE
 # Numeric uid:gid (www-data in the Alpine PHP image) so runtimes can verify non-root.
 USER 82:82
 EXPOSE 9000

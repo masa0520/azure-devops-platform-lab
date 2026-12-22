@@ -1,5 +1,9 @@
-# Every change needs owner review. Infrastructure, pipelines and security
-# configuration are listed explicitly so the rule survives future splits.
+# Ownership map. The main ruleset requires a pull request and the five CI
+# checks, but zero approvals and no code-owner review: with a single
+# maintainer, required approval would block every merge. Turn on
+# "require review from Code Owners" once a second trusted reviewer exists.
+# Infrastructure, pipelines and security configuration are listed
+# explicitly so ownership survives future splits.
 *                   @masa0520
 /infra/             @masa0520
 /.github/           @masa0520

@@ -30,7 +30,9 @@ concurrency:
 jobs:
   publish:
     name: publish (GHCR, provenance, SBOM)
-    if: github.ref == 'refs/heads/main'
+    # Canonical repository only: a fork that enables Actions would otherwise
+    # publish images whose OCI source label points back at this repository.
+    if: github.repository == 'masa0520/azure-devops-platform-lab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

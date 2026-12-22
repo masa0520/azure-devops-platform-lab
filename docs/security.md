@@ -67,13 +67,15 @@ Terraform state: Entra-authenticated access only (`use_azuread_auth = true`, `sh
 
 | Stage | Control |
 |---|---|
-| Source | Branch protection, signed commits (optional), CODEOWNERS, PR template with security checklist |
+| Source | `main` ruleset ([`.github/rulesets/protect-main.json`](../.github/rulesets/protect-main.json)): PR required, the five CI checks required and up to date, review threads resolved, no force push, no deletion. Zero required approvals while there is a single maintainer (CODEOWNERS records ownership; code-owner review is turned on once a second reviewer exists). Signed commits optional |
 | Dependencies | `composer.lock` committed, `composer audit`, Dependabot (Composer, Docker, GitHub Actions, Terraform) |
 | SAST | Semgrep (`p/php`, `p/owasp-top-ten`, `p/secrets`, custom rules for unsafe SQL and logging of headers) |
-| Secrets | Gitleaks pre-commit and CI; GitHub push protection |
+| Secrets | Gitleaks pre-commit and CI; GitHub secret scanning with push protection |
 | Container | Multi-stage build, pinned base image digests, Trivy image scan (fail on fixable HIGH/CRITICAL), SBOM (CycloneDX) |
 | IaC | TFLint (azurerm ruleset), Trivy config scan, `terraform test` asserting secure defaults and rejecting insecure input (`make infra`, `infra-ci.yml`) |
-| Provenance | `actions/attest` (SLSA build provenance + CycloneDX SBOM) on the pushed digest; deploy verifies with `gh attestation verify`. Needs a public repository on GitHub Free; skipped while private (ADR-003) |
+| Provenance | `actions/attest` (SLSA build provenance + CycloneDX SBOM) on the pushed digest. Planned (milestone 8): the deploy workflow verifies the attestation with `gh attestation verify` before it deploys; today the check is manual (README → Releases). Needs a public repository on GitHub Free (the repository is public since milestone 6; images published while it was private carry no attestation) |
+| Actions | Every action pinned to a full commit SHA (enforced by the repository setting, not only by convention); default `GITHUB_TOKEN` read-only, Actions cannot create or approve PRs; workflows from fork PRs need approval for every external contributor; the publish job runs only in this repository, on `main` |
+| Disclosure | [`SECURITY.md`](../SECURITY.md): GitHub private vulnerability reporting; Dependabot alerts and security updates on |
 | Reporting | All scanners upload SARIF to GitHub code scanning; exceptions recorded in `.trivyignore` / `.semgrepignore` with reason and expiry |
 
 ## 6. Runtime and network security

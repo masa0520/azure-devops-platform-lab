@@ -15,6 +15,15 @@ RUN addgroup -S -g 10101 nginx \
  && apk add --no-cache nginx \
  && rm -rf /etc/nginx/http.d
 COPY nginx.conf /etc/nginx/nginx.conf
+# The project licence: MIT asks for its notice to travel with every copy.
+# LICENSE sits at the repository root, outside this build context, so
+# builds pass the root in as the named context "project-root" (Makefile,
+# compose.yaml; the root .dockerignore lets only LICENSE through). Without
+# it Docker looks for an image called project-root instead, which normally
+# fails the build; `make scan-images` (CI and release) also checks that the
+# shipped file is byte-identical to LICENSE, so a wrong source cannot ship.
+# hadolint ignore=DL3022
+COPY --from=project-root LICENSE /usr/share/licenses/adpl/LICENSE
 USER 10101:10101
 EXPOSE 8080
 STOPSIGNAL SIGQUIT

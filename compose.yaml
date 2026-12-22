@@ -26,9 +26,13 @@ x-auth-env: &auth-env
   AUTH_AUDIENCE: api://adpl-api-local
   AUTH_JWKS_FILE: /run/auth/jwks.json
 
+# project-root: the repository root as a named build context, so the
+# runtime images can include LICENSE (outside ./app and ./edge).
 x-api-build: &api-build
   context: ./app
   target: runtime
+  additional_contexts:
+    project-root: .
 
 # Runtime hardening for the containers we build. The root filesystem is
 # read-only, so the app provably needs no write access outside /tmp.
@@ -86,7 +90,10 @@ services:
 
   edge:
     <<: *hardening
-    build: ./edge
+    build:
+      context: ./edge
+      additional_contexts:
+        project-root: .
     # Same network namespace as php-fpm, exactly like sidecars in Container
     # Apps: nginx reaches php-fpm on 127.0.0.1:9000.
     network_mode: "service:api"
