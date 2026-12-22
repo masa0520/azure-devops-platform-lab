@@ -142,3 +142,16 @@ jobs:
         run: make scan-images
       - *upload-reports
       - *upload-sarif
+
+  # Publish only from main, and only when every check above passed.
+  release:
+    name: release
+    needs: [test, lint, secrets, sast, images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    uses: ./.github/workflows/release.yml

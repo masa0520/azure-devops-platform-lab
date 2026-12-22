@@ -2,7 +2,7 @@
 
 A small, production-oriented cloud platform on Microsoft Azure. It runs a containerized PHP REST API on **Azure Container Apps**, provisioned entirely with **Terraform**, delivered by **GitHub Actions** using **OIDC (no stored cloud credentials)**, secured with **Microsoft Entra ID** and **Azure Key Vault**, and observed through **Azure Monitor / Application Insights** via **OpenTelemetry**.
 
-> **Status: Milestone 5 — Terraform modules and environments, tested offline.** The infrastructure is fully written and tested with mocked providers, but **nothing has been provisioned**: no Azure login, no `plan`, no `apply`. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
+> **Status: Milestone 6 — release workflow to GitHub Container Registry.** Images are published from `main` after every CI check passes. The Terraform infrastructure (milestone 5) is written and tested offline, but **nothing has been provisioned in Azure**: no Azure login, no `plan`, no `apply`. Every step that creates a billable resource is gated behind an explicit human approval (see [cost management](docs/cost-management.md)).
 
 ## Why this project exists
 
@@ -169,6 +169,23 @@ make infra        # terraform fmt, validate, TFLint and terraform test, all offl
 | `envs/dev`, `envs/prod` | Root configurations: backend, providers, settings. Dev scales to zero; prod is designed, not deployed |
 
 The checks never reach Azure: `init -backend=false`, mock providers in every test, and `scripts/terraform-check.sh` removes `ARM_*` credentials before running. 40 tests cover naming, tags, cost limits, secure defaults, and that bad input (mutable image tags, broad roles, plain-text secrets, unlimited log ingestion) is rejected.
+
+### Releases (GitHub Container Registry)
+
+Every push to `main` that passes all CI jobs runs [`release.yml`](.github/workflows/release.yml):
+
+1. Rebuild both images and gate them with Trivy again (`make scan-images`), producing CycloneDX SBOMs.
+2. Push the **same images that were scanned** (retagged, never rebuilt) to `ghcr.io/<owner>/adpl-api` and `adpl-edge` under an immutable tag `sha-<commit>`. No `latest` tag.
+3. Report the digests (`…@sha256:…`), the form Terraform's `initial_images` and the deploy workflow use.
+4. Attest signed build provenance and the SBOM for each image, **when the repository is public**. On GitHub Free, artifact attestations exist for public repositories only.
+
+The push step can be tried against a throwaway local registry ($0):
+
+```bash
+docker run -d --rm --name adpl-test-registry -p 127.0.0.1:5055:5000 registry:3
+make scan-images && ./scripts/publish-images.sh 127.0.0.1:5055/test sha-local
+docker stop adpl-test-registry
+```
 
 ### Security scans (local, same as CI)
 

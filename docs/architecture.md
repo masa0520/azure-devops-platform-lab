@@ -112,7 +112,7 @@ Conventions:
 |---|---|---|---|
 | `ci.yml` | PR, push to `main` | PHP lint/PHPStan/PHPUnit, Compose integration test (API + PostgreSQL), Semgrep, Gitleaks, `composer audit`, Docker build, Trivy image scan (fail on HIGH/CRITICAL with fix), SBOM (CycloneDX) artifact, SARIF upload | none |
 | `infra-ci.yml` | PR / push touching `infra/**` | `terraform fmt -check`, `init -backend=false`, `validate`, TFLint, Trivy config, `terraform test`; then (same-repo PRs only) `plan` posted as PR comment | `id-gh-plan` (read-only) |
-| `release.yml` | push to `main` (app paths) | build once → re-scan → push to GHCR by digest → `actions/attest-build-provenance` | none (uses `GITHUB_TOKEN` `packages: write`) |
+| `release.yml` | called by `ci.yml` on push to `main` after **all** CI jobs pass; manual on `main` | rebuild → Trivy gate → push the scanned images under `sha-<commit>` → digests → `actions/attest` provenance + SBOM (public repository only, see ADR-003) | none (uses `GITHUB_TOKEN` `packages: write`) |
 | `deploy-infra.yml` | push to `main` touching `infra/envs/dev/**`, manual | plan → upload plan artifact → **environment `dev-infra` approval** → apply saved plan | `id-gh-apply` |
 | `deploy-app.yml` | after `release.yml` succeeds, manual (with digest input for rollback) | **environment `dev` approval** → new revision by digest → wait for healthy → smoke test → on failure re-activate previous digest | `id-gh-deploy` |
 

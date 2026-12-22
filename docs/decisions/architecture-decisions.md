@@ -30,6 +30,8 @@ Format: context → decision → alternatives considered → consequences. Statu
 **Alternatives.** *Private GHCR + PAT* — introduces a long-lived credential. *ACR Basic* (~$5/month) — managed identity pull with `AcrPull`, Azure-native vulnerability tooling, but a fixed cost.
 **Consequences.** $0 and no credential. Risks: dependency on GHCR availability at cold start; image is publicly visible. Upgrade path (prod design): ACR with managed identity pull, optional geo-replication.
 
+**Implementation (milestone 6).** `release.yml` runs as the last job of `ci.yml` on `main`, so an image is published only after tests, lint, secret scan, SAST and the image scan pass. It pushes the exact images Trivy scanned and never a mutable tag. Attestations (SLSA build provenance and CycloneDX SBOM, via `actions/attest`) need a **public repository** on GitHub Free; while this repository is private, the step is skipped and the run summary says so. GHCR packages pushed from a private repository start private, so making the package public, as this ADR decides, is a separate owner step in the package settings before milestone 8.
+
 ## ADR-004 — GitHub OIDC federation, no stored cloud credentials
 
 **Decision.** GitHub Actions authenticates to Entra ID through workload identity federation (`azure/login` with `client-id`, `tenant-id`, `subscription-id` — none of which are secrets).
