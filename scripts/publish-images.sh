@@ -15,6 +15,11 @@
 #   <key>_digest=sha256:…                     for attestations
 #   <key>_ref=<registry/namespace>/<name>@sha256:…  for Terraform (initial_images)
 # where <key> is api or edge.
+#
+# Environment: PUSH_ATTEMPTS (total attempts per image, 1-5, default 3) and
+# PUSH_RETRY_DELAY (seconds before the first retry, 0-30, default 10,
+# doubled after each failure) tune the push retry. At the maximum the waits
+# add up to 7.5 minutes per image, inside the release job's 30-minute limit.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -36,6 +41,34 @@ if [[ ! $tag =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || [[ $tag == latest ]]; 
 fi
 
 declare -A images=([api]=adpl-api [edge]=adpl-edge)
+
+attempts=${PUSH_ATTEMPTS:-3}
+delay=${PUSH_RETRY_DELAY:-10}
+if [[ ! $attempts =~ ^[1-5]$ ]] || [[ ! $delay =~ ^[0-9]{1,2}$ ]] || ((10#$delay > 30)); then
+  echo "PUSH_ATTEMPTS must be 1-5 and PUSH_RETRY_DELAY 0-30 seconds" >&2
+  exit 2
+fi
+delay=$((10#$delay)) # "08" is decimal 8 here, not an invalid octal number
+
+# GHCR now and then fails a push with a transient error ("unknown blob").
+# Pushing the same local image again is safe: identical content gives the
+# identical digest, and the digest read back below is checked against the
+# local image anyway. Only the push is retried; registry lookups are not.
+push_with_retry() {
+  local ref=$1 try wait=$delay
+  for ((try = 1; try <= attempts; try++)); do
+    if docker push --quiet "$ref" >/dev/null; then
+      return 0
+    fi
+    if ((try < attempts)); then
+      echo "push of $ref failed (attempt $try of $attempts); retrying in ${wait}s" >&2
+      sleep "$wait"
+      wait=$((wait * 2))
+    fi
+  done
+  echo "push of $ref failed after $attempts attempts" >&2
+  return 1
+}
 
 # Manifest digest of a tag as the registry reports it; empty if the tag
 # does not exist. Any other error (auth, network) stops the script, so an
@@ -72,7 +105,7 @@ for key in api edge; do
   remote="$prefix/$name"
 
   docker tag "$local_image" "$remote:$tag"
-  docker push --quiet "$remote:$tag" >/dev/null
+  push_with_retry "$remote:$tag"
 
   # Read the digest back from the registry (what attestations and pulls
   # refer to) and cross-check it with the one the push recorded locally.
