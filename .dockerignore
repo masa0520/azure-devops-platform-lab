@@ -1,0 +1,6 @@
+# Read only when the repository root is a build context: the "project-root"
+# named context (Makefile, compose.yaml), which exists to ship LICENSE.
+# Allow-list: nothing else at the root (.env, .local/, .tools/) is ever sent
+# to the builder.
+*
+!LICENSE

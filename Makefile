@@ -78,13 +78,16 @@ lint: tools env ## hadolint, actionlint, composer validate
 
 scan-images: tools ## Build runtime images, Trivy CVE scan, CycloneDX SBOMs
 	@mkdir -p $(REPORTS)
-	docker build --target runtime --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-api:scan app
-	docker build --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-edge:scan edge
+	docker build --target runtime --build-context project-root=. --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-api:scan app
+	docker build --build-context project-root=. --label org.opencontainers.image.revision=$(IMAGE_REVISION) -t adpl-edge:scan edge
 	@for image in adpl-api adpl-edge; do \
 	  echo "== $$image"; \
 	  $(TOOLS)/trivy image --quiet --format cyclonedx --output $(REPORTS)/$$image.sbom.cdx.json $$image:scan || exit 1; \
 	  $(TOOLS)/trivy image --quiet --format sarif --output $(REPORTS)/$$image.trivy.sarif $(TRIVY_REPORT_FLAGS) $$image:scan || exit 1; \
 	  $(TOOLS)/trivy image --quiet $(TRIVY_IMAGE_FLAGS) $$image:scan || exit 1; \
+	  docker run --rm --entrypoint cat $$image:scan /usr/share/licenses/adpl/LICENSE > $(REPORTS)/$$image.LICENSE \
+	    && cmp -s $(REPORTS)/$$image.LICENSE LICENSE \
+	    || { echo "$$image: /usr/share/licenses/adpl/LICENSE missing or different from LICENSE" >&2; exit 1; }; \
 	done
 
 # ---------------------------------------------------------------------------

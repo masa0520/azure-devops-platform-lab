@@ -177,7 +177,19 @@ Every push to `main` that passes all CI jobs runs [`release.yml`](.github/workfl
 1. Rebuild both images and gate them with Trivy again (`make scan-images`), producing CycloneDX SBOMs.
 2. Push the **same images that were scanned** (retagged, never rebuilt) to `ghcr.io/<owner>/adpl-api` and `adpl-edge` under an immutable tag `sha-<commit>`. No `latest` tag.
 3. Report the digests (`…@sha256:…`), the form Terraform's `initial_images` and the deploy workflow use.
-4. Attest signed build provenance and the SBOM for each image, **when the repository is public**. On GitHub Free, artifact attestations exist for public repositories only.
+4. Attest signed build provenance and the SBOM for each image (on GitHub Free, attestations need a public repository; this one is public).
+
+Publishing runs only in this repository, never in a fork. Each image carries the project licence at `/usr/share/licenses/adpl/LICENSE`. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+Check an image before using it (needs `gh auth login`; the digest is in the release job summary):
+
+```bash
+DIGEST='paste-the-sha256-hex-from-the-release-summary'
+```
+
+```bash
+gh attestation verify "oci://ghcr.io/masa0520/adpl-api@sha256:${DIGEST}" --repo masa0520/azure-devops-platform-lab
+```
 
 The push step can be tried against a throwaway local registry ($0):
 
