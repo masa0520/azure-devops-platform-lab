@@ -175,7 +175,7 @@ The checks never reach Azure: `init -backend=false`, mock providers in every tes
 Every push to `main` that passes all CI jobs runs [`release.yml`](.github/workflows/release.yml):
 
 1. Rebuild both images and gate them with Trivy again (`make scan-images`), producing CycloneDX SBOMs.
-2. Push the **same images that were scanned** (retagged, never rebuilt) to `ghcr.io/<owner>/adpl-api` and `adpl-edge` under an immutable tag `sha-<commit>`. No `latest` tag.
+2. Push the **same images that were scanned** (retagged, never rebuilt) to `ghcr.io/<owner>/adpl-api` and `adpl-edge` under an immutable tag `sha-<commit>`. No `latest` tag. Each push is attempted up to 3 times, with a growing pause between attempts (GHCR occasionally returns transient errors such as `unknown blob`); if it still fails, nothing more is pushed and the job fails.
 3. Report the digests (`…@sha256:…`), the form Terraform's `initial_images` and the deploy workflow use.
 4. Attest signed build provenance and the SBOM for each image (on GitHub Free, attestations need a public repository; this one is public).
 
